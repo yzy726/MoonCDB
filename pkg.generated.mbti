@@ -1,0 +1,103 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "yzy726/mooncdb"
+
+// Values
+pub fn build(Iter[Record], &WriteAt, limits? : BuildLimits) -> BuildStats raise CdbError
+
+pub fn build_bytes(Iter[Record], limits? : BuildLimits) -> Bytes raise CdbError
+
+pub fn write_frame((BytesView) -> Unit raise CdbError, BytesView, BytesView) -> Unit raise CdbError
+
+pub fn write_frame_end((BytesView) -> Unit raise CdbError) -> Unit raise CdbError
+
+// Errors
+pub(all) suberror CdbError {
+  InvalidData(String)
+  Io(String)
+  LimitExceeded(String)
+  InvalidState(String)
+}
+pub fn CdbError::message(Self) -> String
+
+// Types and methods
+pub(all) struct BuildLimits {
+  max_file_bytes : UInt64
+  max_key_bytes : Int32
+  max_value_bytes : Int32
+  max_records : Int32
+  max_index_bytes : UInt64
+  max_index_probes : UInt64
+}
+pub fn BuildLimits::default() -> Self
+
+pub(all) struct BuildStats {
+  records : Int32
+  bytes : UInt64
+  slots : UInt64
+  buckets : Int32
+  max_bucket_slots : Int32
+}
+
+type Builder
+pub fn Builder::add(Self, BytesView, BytesView) -> Unit raise CdbError
+pub fn Builder::finish(Self) -> BuildStats raise CdbError
+pub fn Builder::new(&WriteAt, limits? : BuildLimits) -> Self raise CdbError
+
+type FrameReader
+pub fn FrameReader::new((Int32) -> Bytes raise CdbError, limits? : BuildLimits) -> Self raise CdbError
+pub fn FrameReader::next(Self) -> Record? raise CdbError
+
+type Matches
+pub fn Matches::next(Self) -> Bytes? raise CdbError
+pub fn Matches::probes(Self) -> UInt32
+
+type MemoryOutput
+pub fn MemoryOutput::bytes(Self) -> Bytes
+pub fn MemoryOutput::new(max_bytes? : Int32) -> Self raise CdbError
+pub fn MemoryOutput::size(Self) -> UInt64 raise CdbError
+pub fn MemoryOutput::write_at(Self, UInt64, BytesView) -> Unit raise CdbError
+pub impl WriteAt for MemoryOutput
+
+type MemorySource
+pub fn MemorySource::new(Bytes) -> Self
+pub fn MemorySource::read_at(Self, UInt64, Int32) -> Bytes raise CdbError
+pub fn MemorySource::size(Self) -> UInt64 raise CdbError
+pub impl ReadAt for MemorySource
+
+pub(all) struct ReadLimits {
+  max_file_bytes : UInt64
+  max_key_bytes : Int32
+  max_value_bytes : Int32
+  max_probes : UInt32
+  max_matches : UInt32
+  max_read_bytes : UInt64
+}
+pub fn ReadLimits::default() -> Self
+
+type Reader
+pub fn Reader::from_bytes(Bytes, limits? : ReadLimits) -> Self raise CdbError
+pub fn Reader::get(Self, BytesView) -> Bytes? raise CdbError
+pub fn Reader::get_all(Self, BytesView) -> Matches raise CdbError
+pub fn Reader::open(&ReadAt, limits? : ReadLimits) -> Self raise CdbError
+pub fn Reader::records(Self) -> RecordCursor
+
+pub(all) struct Record {
+  key : Bytes
+  value : Bytes
+}
+
+type RecordCursor
+pub fn RecordCursor::next(Self) -> Record? raise CdbError
+
+// Type aliases
+
+// Traits
+pub(open) trait ReadAt {
+  fn size(Self) -> UInt64 raise CdbError
+  fn read_at(Self, UInt64, Int32) -> Bytes raise CdbError
+}
+
+pub(open) trait WriteAt {
+  fn size(Self) -> UInt64 raise CdbError
+  fn write_at(Self, UInt64, BytesView) -> Unit raise CdbError
+}

@@ -1,0 +1,31 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "yzy726/mooncdb/native"
+
+import {
+  "yzy726/mooncdb",
+}
+
+// Values
+pub fn write_new_file(StringView, (File) -> Unit raise @mooncdb.CdbError) -> Unit raise @mooncdb.CdbError
+
+// Errors
+
+// Types and methods
+type File
+pub fn File::close(Self) -> Unit raise @mooncdb.CdbError
+pub fn File::create_new(StringView) -> Self raise @mooncdb.CdbError
+pub fn File::open(StringView) -> Self raise @mooncdb.CdbError
+pub fn File::read(Self, Int32) -> Bytes raise @mooncdb.CdbError
+pub fn File::read_at(Self, UInt64, Int32) -> Bytes raise @mooncdb.CdbError
+pub fn File::size(Self) -> UInt64 raise @mooncdb.CdbError
+pub fn File::stderr() -> Self raise @mooncdb.CdbError
+pub fn File::stdin() -> Self raise @mooncdb.CdbError
+pub fn File::stdout() -> Self raise @mooncdb.CdbError
+pub fn File::write(Self, BytesView) -> Unit raise @mooncdb.CdbError
+pub fn File::write_at(Self, UInt64, BytesView) -> Unit raise @mooncdb.CdbError
+pub impl @mooncdb.ReadAt for File
+pub impl @mooncdb.WriteAt for File
+
+// Type aliases
+
+// Traits
