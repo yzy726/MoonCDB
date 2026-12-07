@@ -1,0 +1,10 @@
+import {
+  "yzy726/mooncdb" @cdb,
+  "yzy726/mooncdb/native",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")
