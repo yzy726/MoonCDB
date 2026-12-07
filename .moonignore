@@ -1,0 +1,22 @@
+# Include the library, CLI, examples, and user documentation in the archive.
+/*
+!/.moonignore
+!/LICENSE
+!/README.md
+!/CHANGELOG.md
+!/THIRD_PARTY_NOTICES
+!/moon.mod
+!/moon.pkg
+!/*.mbt
+!/pkg.generated.mbti
+!/cmd/
+!/native/
+!/examples/
+!/tests/
+!/docs/
+/docs/*
+!/docs/API.md
+!/docs/FORMAT.md
+**/_build/
+**/__pycache__/
+**/.mooncakes/
