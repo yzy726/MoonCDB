@@ -20,6 +20,7 @@ runs:
         curl -fsSL --retry 3 "https://cli.moonbitlang.com/cores/core-$version.tar.gz" -o "$RUNNER_TEMP/moonbit-core.tar.gz"
         tar -xzf "$RUNNER_TEMP/moonbit.tar.gz" -C "$MOON_HOME"
         tar -xzf "$RUNNER_TEMP/moonbit-core.tar.gz" -C "$MOON_HOME/lib"
+        chmod u+x "$MOON_HOME"/bin/* "$MOON_HOME/bin/internal/tcc"
         export PATH="$MOON_HOME/bin:$PATH"
         moon -C "$MOON_HOME/lib/core" bundle --warn-list -a --all
         moon version --all
