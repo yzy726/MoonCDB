@@ -1,0 +1,50 @@
+name: Set up the pinned MoonBit toolchain
+description: Install the native and JS compilers and bundle MoonBit core
+inputs:
+  version:
+    description: Version from the MoonBit binary archive
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install on Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        MOONCDB_VERSION: ${{ inputs.version }}
+      run: |
+        version=$(printf '%s' "$MOONCDB_VERSION" | sed 's/+/%2B/g')
+        export MOON_HOME="$RUNNER_TEMP/mooncdb-moon"
+        mkdir -p "$MOON_HOME/lib"
+        curl -fsSL --retry 3 "https://cli.moonbitlang.com/binaries/$version/moonbit-linux-x86_64.tar.gz" -o "$RUNNER_TEMP/moonbit.tar.gz"
+        curl -fsSL --retry 3 "https://cli.moonbitlang.com/cores/core-$version.tar.gz" -o "$RUNNER_TEMP/moonbit-core.tar.gz"
+        tar -xzf "$RUNNER_TEMP/moonbit.tar.gz" -C "$MOON_HOME"
+        tar -xzf "$RUNNER_TEMP/moonbit-core.tar.gz" -C "$MOON_HOME/lib"
+        export PATH="$MOON_HOME/bin:$PATH"
+        moon -C "$MOON_HOME/lib/core" bundle --warn-list -a --all
+        moon version --all
+        printf '%s\n' "$MOON_HOME/bin" >> "$GITHUB_PATH"
+        printf 'MOON_HOME=%s\n' "$MOON_HOME" >> "$GITHUB_ENV"
+    - name: Install on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        MOONCDB_VERSION: ${{ inputs.version }}
+      run: |
+        $version = [Uri]::EscapeDataString($env:MOONCDB_VERSION)
+        $env:MOON_HOME = Join-Path $env:RUNNER_TEMP 'mooncdb-moon'
+        $lib = Join-Path $env:MOON_HOME 'lib'
+        $bin = Join-Path $env:MOON_HOME 'bin'
+        $tool = Join-Path $env:RUNNER_TEMP 'moonbit.zip'
+        $core = Join-Path $env:RUNNER_TEMP 'moonbit-core.zip'
+        Invoke-WebRequest -Uri "https://cli.moonbitlang.com/binaries/$version/moonbit-windows-x86_64.zip" -OutFile $tool
+        Invoke-WebRequest -Uri "https://cli.moonbitlang.com/cores/core-$version.zip" -OutFile $core
+        Expand-Archive -LiteralPath $tool -DestinationPath $env:MOON_HOME
+        Expand-Archive -LiteralPath $core -DestinationPath $lib
+        $env:PATH = "$bin;$env:PATH"
+        moon -C (Join-Path $lib 'core') bundle --warn-list -a --all
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        moon version --all
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin
+        Add-Content -LiteralPath $env:GITHUB_ENV -Value "MOON_HOME=$env:MOON_HOME"

@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MOONCDB_TOOLCHAIN: '0.10.20+65efd5b93'
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-moonbit
+        with:
+          version: ${{ env.MOONCDB_TOOLCHAIN }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.19.0'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Formatting, API signatures, and MoonBit tests
+        run: |
+          moon fmt --check
+          moon check --target native --warn-list +73 --deny-warn --no-mbti
+          moon check --target js --deny-warn --no-mbti
+          moon test --target native
+          moon test --target js
+          moon info --target native
+          git diff --exit-code -- '*.mbti'
+      - name: Native CLI and runnable examples
+        run: |
+          moon build --release --target native
+          cli=_build/native/release/build/cmd/mooncdb/mooncdb.exe
+          python tests/cli_test.py "$cli"
+          python examples/binary_roundtrip.py "$cli"
+          python examples/repeated_and_colliding_keys.py "$cli"
+      - name: TinyCDB 0.81 interchange on Linux
+        if: runner.os == 'Linux'
+        run: python examples/tinycdb_both_ways.py _build/native/release/build/cmd/mooncdb/mooncdb.exe
+      - name: Install and consume the 0.1.0 source package
+        run: python tests/package_test.py
+
+  offset-benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-moonbit
+        with:
+          version: ${{ env.MOONCDB_TOOLCHAIN }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Measure the fixed 100000-record sample and IANA registry
+        run: |
+          moon build --release --target native
+          cli=_build/native/release/build/cmd/mooncdb/mooncdb.exe
+          stats=_build/native/release/build/examples/read_at_stats/read_at_stats.exe
+          python examples/offset_benchmark.py "$cli" "$stats" --report offset-benchmark.json
+          python examples/service_registry.py demo "$cli" "$stats" --report service-registry.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cdb-read-measurements
+          path: |
+            offset-benchmark.json
+            service-registry.json
+          if-no-files-found: error
