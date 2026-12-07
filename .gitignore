@@ -1,0 +1,6 @@
+/_build/
+/.mooncakes/
+/.local/
+*.cdb
+*.cdbmake
+__pycache__/
