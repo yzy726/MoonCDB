@@ -1,0 +1,190 @@
+///|
+priv type RawFile
+
+///|
+#borrow(path)
+extern "C" fn raw_open(path : Bytes, create : Int32) -> RawFile = "mooncdb_file_open"
+
+///|
+extern "C" fn raw_standard(number : Int32) -> RawFile = "mooncdb_file_standard"
+
+///|
+#borrow(handle)
+extern "C" fn raw_status(handle : RawFile) -> Int32 = "mooncdb_file_status"
+
+///|
+#borrow(handle)
+extern "C" fn raw_close(handle : RawFile) -> Int32 = "mooncdb_file_close"
+
+///|
+#borrow(path)
+extern "C" fn raw_remove(path : Bytes) -> Int32 = "mooncdb_file_remove"
+
+///|
+#borrow(handle)
+extern "C" fn raw_size(handle : RawFile) -> Int64 = "mooncdb_file_size"
+
+///|
+#borrow(handle)
+extern "C" fn raw_seek(handle : RawFile, offset : UInt64) -> Int32 = "mooncdb_file_seek"
+
+///|
+#borrow(handle, buffer)
+extern "C" fn raw_read(
+  handle : RawFile,
+  buffer : FixedArray[Byte],
+  count : Int32,
+) -> Int32 = "mooncdb_file_read"
+
+///|
+#borrow(handle, bytes)
+extern "C" fn raw_write(handle : RawFile, bytes : Bytes) -> Int32 = "mooncdb_file_write"
+
+///|
+/// A binary native file or standard stream. Access is synchronous.
+struct File {
+  handle : RawFile
+}
+
+///|
+fn check_io(status : Int32, action : String) -> Unit raise @mooncdb.CdbError {
+  if status < 0 {
+    raise Io("\{action} (system error \{-status})")
+  }
+}
+
+///|
+fn wrap(handle : RawFile, action : String) -> File raise @mooncdb.CdbError {
+  check_io(raw_status(handle), action)
+  { handle, }
+}
+
+///|
+/// Opens an existing file in binary read mode.
+pub fn File::open(path : StringView) -> File raise @mooncdb.CdbError {
+  wrap(raw_open(@utf8.encode(path), 0), "opening input file")
+}
+
+///|
+/// Exclusively creates a binary output. An existing path causes an error.
+pub fn File::create_new(path : StringView) -> File raise @mooncdb.CdbError {
+  wrap(raw_open(@utf8.encode(path), 1), "creating new output file")
+}
+
+///|
+/// Uses standard input in binary mode.
+pub fn File::stdin() -> File raise @mooncdb.CdbError {
+  wrap(raw_standard(0), "opening standard input")
+}
+
+///|
+/// Uses standard output in binary mode.
+pub fn File::stdout() -> File raise @mooncdb.CdbError {
+  wrap(raw_standard(1), "opening standard output")
+}
+
+///|
+/// Uses standard error in binary mode.
+pub fn File::stderr() -> File raise @mooncdb.CdbError {
+  wrap(raw_standard(2), "opening standard error")
+}
+
+///|
+/// Flushes and closes an owned file. For standard streams, releases the wrapper.
+pub fn File::close(self : File) -> Unit raise @mooncdb.CdbError {
+  check_io(raw_close(self.handle), "closing file")
+}
+
+///|
+/// Returns a seekable file's byte length, including buffered output.
+pub fn File::size(self : File) -> UInt64 raise @mooncdb.CdbError {
+  let length = raw_size(self.handle)
+  if length < 0L {
+    raise Io("determining file length (system error \{-length})")
+  }
+  length.reinterpret_as_uint64()
+}
+
+///|
+/// Reads up to the requested length at the current position.
+pub fn File::read(self : File, length : Int32) -> Bytes raise @mooncdb.CdbError {
+  if length < 0 {
+    raise Io("negative read length")
+  }
+  let buffer = FixedArray::make(length, b'\x00')
+  let count = raw_read(self.handle, buffer, length)
+  check_io(count, "reading file")
+  let bytes = buffer.unsafe_reinterpret_as_bytes()
+  if count == length {
+    bytes
+  } else {
+    bytes[:count].to_owned()
+  }
+}
+
+///|
+/// Writes all bytes at the current position or raises an I/O error.
+pub fn File::write(
+  self : File,
+  bytes : BytesView,
+) -> Unit raise @mooncdb.CdbError {
+  check_io(raw_write(self.handle, bytes.to_owned()), "writing file")
+}
+
+///|
+pub impl @mooncdb.ReadAt for File with fn size(self) {
+  self.size()
+}
+
+///|
+pub impl @mooncdb.ReadAt for File with fn read_at(self, offset, length) {
+  check_io(raw_seek(self.handle, offset), "seeking to offset \{offset}")
+  self.read(length)
+}
+
+///|
+pub impl @mooncdb.WriteAt for File with fn size(self) {
+  self.size()
+}
+
+///|
+pub impl @mooncdb.WriteAt for File with fn write_at(self, offset, bytes) {
+  if offset > self.size() {
+    raise Io("write would leave a gap at offset \{offset}")
+  }
+  check_io(raw_seek(self.handle, offset), "seeking to offset \{offset}")
+  self.write(bytes)
+}
+
+///|
+pub extend File with @mooncdb.ReadAt::{read_at}
+
+///|
+pub extend File with @mooncdb.WriteAt::{write_at}
+
+///|
+/// Writes and closes an exclusively created file. On failure, removes the
+/// incomplete output. The destination directory must remain stable.
+pub fn write_new_file(
+  path : StringView,
+  write : (File) -> Unit raise @mooncdb.CdbError,
+) -> Unit raise @mooncdb.CdbError {
+  let file = File::create_new(path)
+  let result = try {
+    write(file)
+    file.close()
+    Ok(())
+  } catch {
+    error => Err(error)
+  }
+  if result is Err(error) {
+    ignore(raw_close(file.handle))
+    let status = raw_remove(@utf8.encode(path))
+    if status < 0 {
+      raise Io(
+        "\{error.message()}; removing incomplete output failed (system error \{-status})",
+      )
+    }
+    raise error
+  }
+}

@@ -1,0 +1,14 @@
+import {
+  "yzy726/mooncdb",
+  "moonbitlang/core/encoding/utf8",
+}
+
+import {
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "-all+native"
+
+options(
+  "native-stub": [ "file.c" ],
+)
