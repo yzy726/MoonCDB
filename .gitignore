@@ -1,5 +1,5 @@
-/_build/
-/.mooncakes/
+_build/
+.mooncakes/
 /.local/
 *.cdb
 *.cdbmake

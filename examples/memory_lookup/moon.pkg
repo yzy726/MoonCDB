@@ -1,0 +1,7 @@
+import {
+  "yzy726/mooncdb",
+}
+
+supported_targets = "native+js"
+
+pkgtype(kind: "executable")
