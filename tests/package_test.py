@@ -45,7 +45,9 @@ def verify(archive, work):
     module = candidates[0]
     manifest = (module / "moon.mod").read_text(encoding="utf-8")
     assert 'version = "0.1.0"' in manifest
-    assert (module / "README.md").is_file()
+    assert 'readme = "README.mbt.md"' in manifest
+    assert (module / "README.mbt.md").is_file()
+    assert not (module / "README.md").exists()
 
     bin_dir = work / "bin"
     moon("install", "./cmd/mooncdb", "--bin", str(bin_dir), cwd=module)
