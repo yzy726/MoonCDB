@@ -39,7 +39,7 @@ def verify(archive, work):
     candidates = [
         path.parent
         for path in unpacked.rglob("moon.mod")
-        if 'name = "yzy726/mooncdb"' in path.read_text(encoding="utf-8")
+        if 'name = "Ag108/MoonCDB"' in path.read_text(encoding="utf-8")
     ]
     assert len(candidates) == 1, candidates
     module = candidates[0]
@@ -77,7 +77,7 @@ def verify(archive, work):
             ["moon", "run", "--target", target, "."], cwd=consumer, timeout=120
         )
         assert result.strip() == b"memory_lookup: domain/tcp -> 53"
-    print("yzy726/mooncdb 0.1.0: installed CLI and independent native/JS consumer passed")
+    print("Ag108/MoonCDB 0.1.0: installed CLI and independent native/JS consumer passed")
 
 
 def main():

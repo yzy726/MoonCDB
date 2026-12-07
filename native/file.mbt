@@ -47,57 +47,57 @@ struct File {
 }
 
 ///|
-fn check_io(status : Int32, action : String) -> Unit raise @mooncdb.CdbError {
+fn check_io(status : Int32, action : String) -> Unit raise @MoonCDB.CdbError {
   if status < 0 {
     raise Io("\{action} (system error \{-status})")
   }
 }
 
 ///|
-fn wrap(handle : RawFile, action : String) -> File raise @mooncdb.CdbError {
+fn wrap(handle : RawFile, action : String) -> File raise @MoonCDB.CdbError {
   check_io(raw_status(handle), action)
   { handle, }
 }
 
 ///|
 /// Opens an existing file in binary read mode.
-pub fn File::open(path : StringView) -> File raise @mooncdb.CdbError {
+pub fn File::open(path : StringView) -> File raise @MoonCDB.CdbError {
   wrap(raw_open(@utf8.encode(path), 0), "opening input file")
 }
 
 ///|
 /// Exclusively creates a binary output. An existing path causes an error.
-pub fn File::create_new(path : StringView) -> File raise @mooncdb.CdbError {
+pub fn File::create_new(path : StringView) -> File raise @MoonCDB.CdbError {
   wrap(raw_open(@utf8.encode(path), 1), "creating new output file")
 }
 
 ///|
 /// Uses standard input in binary mode.
-pub fn File::stdin() -> File raise @mooncdb.CdbError {
+pub fn File::stdin() -> File raise @MoonCDB.CdbError {
   wrap(raw_standard(0), "opening standard input")
 }
 
 ///|
 /// Uses standard output in binary mode.
-pub fn File::stdout() -> File raise @mooncdb.CdbError {
+pub fn File::stdout() -> File raise @MoonCDB.CdbError {
   wrap(raw_standard(1), "opening standard output")
 }
 
 ///|
 /// Uses standard error in binary mode.
-pub fn File::stderr() -> File raise @mooncdb.CdbError {
+pub fn File::stderr() -> File raise @MoonCDB.CdbError {
   wrap(raw_standard(2), "opening standard error")
 }
 
 ///|
 /// Flushes and closes an owned file. For standard streams, releases the wrapper.
-pub fn File::close(self : File) -> Unit raise @mooncdb.CdbError {
+pub fn File::close(self : File) -> Unit raise @MoonCDB.CdbError {
   check_io(raw_close(self.handle), "closing file")
 }
 
 ///|
 /// Returns a seekable file's byte length, including buffered output.
-pub fn File::size(self : File) -> UInt64 raise @mooncdb.CdbError {
+pub fn File::size(self : File) -> UInt64 raise @MoonCDB.CdbError {
   let length = raw_size(self.handle)
   if length < 0L {
     raise Io("determining file length (system error \{-length})")
@@ -107,7 +107,7 @@ pub fn File::size(self : File) -> UInt64 raise @mooncdb.CdbError {
 
 ///|
 /// Reads up to the requested length at the current position.
-pub fn File::read(self : File, length : Int32) -> Bytes raise @mooncdb.CdbError {
+pub fn File::read(self : File, length : Int32) -> Bytes raise @MoonCDB.CdbError {
   if length < 0 {
     raise Io("negative read length")
   }
@@ -127,28 +127,28 @@ pub fn File::read(self : File, length : Int32) -> Bytes raise @mooncdb.CdbError 
 pub fn File::write(
   self : File,
   bytes : BytesView,
-) -> Unit raise @mooncdb.CdbError {
+) -> Unit raise @MoonCDB.CdbError {
   check_io(raw_write(self.handle, bytes.to_owned()), "writing file")
 }
 
 ///|
-pub impl @mooncdb.ReadAt for File with fn size(self) {
+pub impl @MoonCDB.ReadAt for File with fn size(self) {
   self.size()
 }
 
 ///|
-pub impl @mooncdb.ReadAt for File with fn read_at(self, offset, length) {
+pub impl @MoonCDB.ReadAt for File with fn read_at(self, offset, length) {
   check_io(raw_seek(self.handle, offset), "seeking to offset \{offset}")
   self.read(length)
 }
 
 ///|
-pub impl @mooncdb.WriteAt for File with fn size(self) {
+pub impl @MoonCDB.WriteAt for File with fn size(self) {
   self.size()
 }
 
 ///|
-pub impl @mooncdb.WriteAt for File with fn write_at(self, offset, bytes) {
+pub impl @MoonCDB.WriteAt for File with fn write_at(self, offset, bytes) {
   if offset > self.size() {
     raise Io("write would leave a gap at offset \{offset}")
   }
@@ -157,18 +157,18 @@ pub impl @mooncdb.WriteAt for File with fn write_at(self, offset, bytes) {
 }
 
 ///|
-pub extend File with @mooncdb.ReadAt::{read_at}
+pub extend File with @MoonCDB.ReadAt::{read_at}
 
 ///|
-pub extend File with @mooncdb.WriteAt::{write_at}
+pub extend File with @MoonCDB.WriteAt::{write_at}
 
 ///|
 /// Writes and closes an exclusively created file. On failure, removes the
 /// incomplete output. The destination directory must remain stable.
 pub fn write_new_file(
   path : StringView,
-  write : (File) -> Unit raise @mooncdb.CdbError,
-) -> Unit raise @mooncdb.CdbError {
+  write : (File) -> Unit raise @MoonCDB.CdbError,
+) -> Unit raise @MoonCDB.CdbError {
   let file = File::create_new(path)
   let result = try {
     write(file)

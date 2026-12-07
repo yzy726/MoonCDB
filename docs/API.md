@@ -17,7 +17,7 @@ Pass a record iterator to `build` or use `build_bytes` for an owned in-memory re
 - `ReadAt` supplies the file length and bytes at an absolute offset. Its length and content must remain stable while a reader is in use. A short read within a validated range is reported as I/O failure.
 - `WriteAt` supplies the current length, supports appending and offset writes within the existing output, and consumes every requested byte on success. Give a builder exclusive access to its output.
 - `MemorySource` and `MemoryOutput` implement these contracts on both backends. `MemoryOutput::bytes` copies a snapshot of the written bytes.
-- On native, import `ag108/mooncdb/native`. `File::open` keeps the handle open for offset reads. Close it after its readers and cursors finish. Operations on the same handle must be serialized by the caller. Use `write_new_file` to create an exclusive output, flush it, and clean up an incomplete file after an error. Keep the destination directory stable during this operation.
+- On native, import `Ag108/MoonCDB/native`. `File::open` keeps the handle open for offset reads. Close it after its readers and cursors finish. Operations on the same handle must be serialized by the caller. Use `write_new_file` to create an exclusive output, flush it, and clean up an incomplete file after an error. Keep the destination directory stable during this operation.
 
 ## Frames and errors
 

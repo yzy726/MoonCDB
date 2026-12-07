@@ -36,14 +36,14 @@ Stream output can contain records already written when a later operation fails. 
 
 ## Library
 
-Import `yzy726/mooncdb` in `moon.pkg`. The same reader works with immutable bytes and with a seekable source.
+Import `Ag108/MoonCDB` in `moon.pkg`. The same reader works with immutable bytes and with a seekable source.
 
-```mbt
+```mbt check
 ///|
 test "readme lookup" {
-  let records : Array[@mooncdb.Record] = [{ key: b"domain/tcp", value: b"53", }]
-  let bytes = @mooncdb.build_bytes(records.iter())
-  let reader = @mooncdb.Reader::from_bytes(bytes)
+  let records : Array[@MoonCDB.Record] = [{ key: b"domain/tcp", value: b"53", }]
+  let bytes = @MoonCDB.build_bytes(records.iter())
+  let reader = @MoonCDB.Reader::from_bytes(bytes)
   assert_eq(reader.get(b"domain/tcp"[:]), Some(b"53"))
 }
 ```

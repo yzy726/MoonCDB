@@ -1,5 +1,5 @@
 import {
-  "yzy726/mooncdb",
+  "Ag108/MoonCDB",
   "moonbitlang/core/encoding/utf8",
 }
 

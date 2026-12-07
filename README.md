@@ -40,14 +40,14 @@ mooncdb dump services.cdb --output services-export.cdbmake
 
 ## 在 MoonBit 中使用
 
-在 `moon.pkg` 中导入 `yzy726/mooncdb`。读取器支持内存中的不可变字节序列和可按偏移读取的数据源。
+在 `moon.pkg` 中导入 `Ag108/MoonCDB`。读取器支持内存中的不可变字节序列和可按偏移读取的数据源。
 
 ```moonbit
 ///|
 test "readme lookup" {
-  let records : Array[@mooncdb.Record] = [{ key: b"domain/tcp", value: b"53", }]
-  let bytes = @mooncdb.build_bytes(records.iter())
-  let reader = @mooncdb.Reader::from_bytes(bytes)
+  let records : Array[@MoonCDB.Record] = [{ key: b"domain/tcp", value: b"53", }]
+  let bytes = @MoonCDB.build_bytes(records.iter())
+  let reader = @MoonCDB.Reader::from_bytes(bytes)
   assert_eq(reader.get(b"domain/tcp"[:]), Some(b"53"))
 }
 ```

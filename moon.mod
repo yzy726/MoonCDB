@@ -1,4 +1,4 @@
-name = "ag108/mooncdb"
+name = "Ag108/MoonCDB"
 
 version = "0.1.0"
 

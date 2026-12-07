@@ -1,8 +1,8 @@
 ///|
-fn lookup() -> Bytes? raise @mooncdb.CdbError {
-  let records : Array[@mooncdb.Record] = [{ key: b"domain/tcp", value: b"53", }]
-  let bytes = @mooncdb.build_bytes(records.iter())
-  @mooncdb.Reader::from_bytes(bytes).get(b"domain/tcp"[:])
+fn lookup() -> Bytes? raise @MoonCDB.CdbError {
+  let records : Array[@MoonCDB.Record] = [{ key: b"domain/tcp", value: b"53", }]
+  let bytes = @MoonCDB.build_bytes(records.iter())
+  @MoonCDB.Reader::from_bytes(bytes).get(b"domain/tcp"[:])
 }
 
 ///|

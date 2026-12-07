@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "yzy726/mooncdb"
+package "Ag108/MoonCDB"
 
 // Values
 pub fn build(Iter[Record], &WriteAt, limits? : BuildLimits) -> BuildStats raise CdbError

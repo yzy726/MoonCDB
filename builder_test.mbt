@@ -1,6 +1,6 @@
 ///|
-fn build_pairs(pairs : Array[(Bytes, Bytes)]) -> Bytes raise @mooncdb.CdbError {
-  @mooncdb.build_bytes(
+fn build_pairs(pairs : Array[(Bytes, Bytes)]) -> Bytes raise @MoonCDB.CdbError {
+  @MoonCDB.build_bytes(
     pairs.iter().map(pair => { key: pair.0, value: pair.1, }),
   )
 }
@@ -11,7 +11,7 @@ test "builder: canonical empty file is exactly one header" {
   assert_eq(bytes.length(), 2048)
   assert_eq(bytes[:8].to_owned(), b"\x00\x08\x00\x00\x00\x00\x00\x00")
   assert_eq(bytes[2040:].to_owned(), bytes[:8].to_owned())
-  assert_eq(@mooncdb.Reader::from_bytes(bytes).get(b""[:]), None)
+  assert_eq(@MoonCDB.Reader::from_bytes(bytes).get(b""[:]), None)
 }
 
 ///|
@@ -28,13 +28,13 @@ test "builder: one-record output uses the CDB slot formula" {
 
 ///|
 test "builder: empty key and empty value can be queried" {
-  let reader = @mooncdb.Reader::from_bytes(build_pairs([(b"", b"")]))
+  let reader = @MoonCDB.Reader::from_bytes(build_pairs([(b"", b"")]))
   assert_eq(reader.get(b""[:]), Some(b""))
 }
 
 ///|
 test "builder: a binary key and value survive byte for byte" {
-  let reader = @mooncdb.Reader::from_bytes(
+  let reader = @MoonCDB.Reader::from_bytes(
     build_pairs([(b"\x00\n\xff", b"\xff->\x00\n")]),
   )
   assert_eq(reader.get(b"\x00\n\xff"[:]), Some(b"\xff->\x00\n"))
@@ -48,7 +48,7 @@ test "builder: duplicate ordering and multiplicity survive collisions" {
     (b"(a", b"Z"),
     (b"(a", b"X"),
   ])
-  let reader = @mooncdb.Reader::from_bytes(bytes)
+  let reader = @MoonCDB.Reader::from_bytes(bytes)
   let cursor = reader.get_all(b"(a"[:])
   assert_eq(cursor.next(), Some(b"X"))
   assert_eq(cursor.next(), Some(b"Z"))
@@ -60,7 +60,7 @@ test "builder: duplicate ordering and multiplicity survive collisions" {
 ///|
 test "builder: physical order is independent of bucket order" {
   let pairs = [(b"b", b"2"), (b"a", b"1"), (b"b", b"3")]
-  let cursor = @mooncdb.Reader::from_bytes(build_pairs(pairs)).records()
+  let cursor = @MoonCDB.Reader::from_bytes(build_pairs(pairs)).records()
   for pair in pairs {
     guard cursor.next() is Some(record) else { fail("missing record") }
     assert_eq((record.key, record.value), pair)
@@ -76,8 +76,8 @@ test "builder: deterministic bytes for the same input" {
 
 ///|
 test "builder: stats reflect the completed file" {
-  let sink = @mooncdb.MemoryOutput::new()
-  let builder = @mooncdb.Builder::new(sink)
+  let sink = @MoonCDB.MemoryOutput::new()
+  let builder = @MoonCDB.Builder::new(sink)
   builder.add(b"b"[:], b"2"[:])
   builder.add(b"a"[:], b"1"[:])
   builder.add(b"b"[:], b"3"[:])
@@ -91,18 +91,18 @@ test "builder: stats reflect the completed file" {
 
 ///|
 test "invalid: builder requires a fresh empty output" {
-  let sink = @mooncdb.MemoryOutput::new()
+  let sink = @MoonCDB.MemoryOutput::new()
   sink.write_at(0UL, b"existing"[:])
-  let result = Ok(@mooncdb.Builder::new(sink)) catch { error => Err(error) }
+  let result = Ok(@MoonCDB.Builder::new(sink)) catch { error => Err(error) }
   assert_true(result is Err(InvalidState(_)))
   assert_eq(sink.bytes(), b"existing")
 }
 
 ///|
 test "invalid: file cap must already fit the fixed header" {
-  let sink = @mooncdb.MemoryOutput::new()
-  let limits = { ..@mooncdb.BuildLimits::default(), max_file_bytes: 2047UL, }
-  let result = Ok(@mooncdb.Builder::new(sink, limits~)) catch {
+  let sink = @MoonCDB.MemoryOutput::new()
+  let limits = { ..@MoonCDB.BuildLimits::default(), max_file_bytes: 2047UL, }
+  let result = Ok(@MoonCDB.Builder::new(sink, limits~)) catch {
     error => Err(error)
   }
   assert_true(result is Err(LimitExceeded(_)))
@@ -111,9 +111,9 @@ test "invalid: file cap must already fit the fixed header" {
 
 ///|
 test "invalid: output cap includes hash slots before writing a record" {
-  let sink = @mooncdb.MemoryOutput::new()
-  let limits = { ..@mooncdb.BuildLimits::default(), max_file_bytes: 2073UL, }
-  let builder = @mooncdb.Builder::new(sink, limits~)
+  let sink = @MoonCDB.MemoryOutput::new()
+  let limits = { ..@MoonCDB.BuildLimits::default(), max_file_bytes: 2073UL, }
+  let builder = @MoonCDB.Builder::new(sink, limits~)
   let result = Ok(builder.add(b"a"[:], b"v"[:])) catch { error => Err(error) }
   assert_true(result is Err(LimitExceeded(_)))
   assert_eq(builder.finish().records, 0)
@@ -122,9 +122,9 @@ test "invalid: output cap includes hash slots before writing a record" {
 
 ///|
 test "invalid: index cap includes the largest bucket work area" {
-  let sink = @mooncdb.MemoryOutput::new()
-  let limits = { ..@mooncdb.BuildLimits::default(), max_index_bytes: 23UL, }
-  let builder = @mooncdb.Builder::new(sink, limits~)
+  let sink = @MoonCDB.MemoryOutput::new()
+  let limits = { ..@MoonCDB.BuildLimits::default(), max_index_bytes: 23UL, }
+  let builder = @MoonCDB.Builder::new(sink, limits~)
   let result = Ok(builder.add(b"a"[:], b"v"[:])) catch { error => Err(error) }
   assert_true(result is Err(LimitExceeded(_)))
   assert_eq(sink.size(), 2048UL)
@@ -132,9 +132,9 @@ test "invalid: index cap includes the largest bucket work area" {
 
 ///|
 test "invalid: oversized value rejected before writing, builder can continue" {
-  let limits = { ..@mooncdb.BuildLimits::default(), max_value_bytes: 0, }
-  let sink = @mooncdb.MemoryOutput::new()
-  let builder = @mooncdb.Builder::new(sink, limits~)
+  let limits = { ..@MoonCDB.BuildLimits::default(), max_value_bytes: 0, }
+  let sink = @MoonCDB.MemoryOutput::new()
+  let builder = @MoonCDB.Builder::new(sink, limits~)
   let result = Ok(builder.add(b"a"[:], b"v"[:])) catch { error => Err(error) }
   assert_true(result is Err(LimitExceeded(_)))
   builder.add(b"a"[:], b""[:])
@@ -143,8 +143,8 @@ test "invalid: oversized value rejected before writing, builder can continue" {
 
 ///|
 test "invalid: adding through a finished builder fails" {
-  let sink = @mooncdb.MemoryOutput::new()
-  let builder = @mooncdb.Builder::new(sink)
+  let sink = @MoonCDB.MemoryOutput::new()
+  let builder = @MoonCDB.Builder::new(sink)
   ignore(builder.finish())
   let result = Ok(builder.add(b"a"[:], b"v"[:])) catch { error => Err(error) }
   assert_true(result is Err(InvalidState(_)))
@@ -152,9 +152,9 @@ test "invalid: adding through a finished builder fails" {
 
 ///|
 test "invalid: index construction has a probe budget" {
-  let sink = @mooncdb.MemoryOutput::new()
-  let limits = { ..@mooncdb.BuildLimits::default(), max_index_probes: 1UL, }
-  let builder = @mooncdb.Builder::new(sink, limits~)
+  let sink = @MoonCDB.MemoryOutput::new()
+  let limits = { ..@MoonCDB.BuildLimits::default(), max_index_probes: 1UL, }
+  let builder = @MoonCDB.Builder::new(sink, limits~)
   builder.add(b"(a"[:], b"X"[:])
   builder.add(b")@"[:], b"Y"[:])
   let result = Ok(builder.finish()) catch { error => Err(error) }
@@ -165,16 +165,16 @@ test "invalid: index construction has a probe budget" {
 
 ///|
 struct FailingOutput {
-  storage : @mooncdb.MemoryOutput
+  storage : @MoonCDB.MemoryOutput
 }
 
 ///|
-impl @mooncdb.WriteAt for FailingOutput with fn size(self) {
+impl @MoonCDB.WriteAt for FailingOutput with fn size(self) {
   self.storage.size()
 }
 
 ///|
-impl @mooncdb.WriteAt for FailingOutput with fn write_at(self, offset, bytes) {
+impl @MoonCDB.WriteAt for FailingOutput with fn write_at(self, offset, bytes) {
   if offset >= 2056UL {
     raise Io("injected failure")
   }
@@ -183,8 +183,8 @@ impl @mooncdb.WriteAt for FailingOutput with fn write_at(self, offset, bytes) {
 
 ///|
 test "invalid: an I/O failure makes a partially written builder unusable" {
-  let output = { storage: @mooncdb.MemoryOutput::new(), }
-  let builder = @mooncdb.Builder::new(output)
+  let output = { storage: @MoonCDB.MemoryOutput::new(), }
+  let builder = @MoonCDB.Builder::new(output)
   let result = Ok(builder.add(b"a"[:], b"v"[:])) catch { error => Err(error) }
   assert_true(result is Err(Io(_)))
   assert_eq(output.storage.size(), 2056UL)
