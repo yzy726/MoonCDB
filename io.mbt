@@ -45,6 +45,9 @@ pub impl ReadAt for MemorySource with fn read_at(self, offset, length) {
 }
 
 ///|
+pub extend MemorySource with ReadAt::{size, read_at}
+
+///|
 /// A seekable output for small databases and portable tests.
 struct MemoryOutput {
   storage : Array[Byte]
@@ -96,6 +99,9 @@ pub impl WriteAt for MemoryOutput with fn write_at(self, offset, bytes) {
     self.storage.push(bytes[index])
   }
 }
+
+///|
+pub extend MemoryOutput with WriteAt::{size, write_at}
 
 ///|
 let transfer_size : Int32 = 65536

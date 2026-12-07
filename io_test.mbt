@@ -21,7 +21,7 @@ test "memory source handles a wide offset beyond EOF" {
 test "memory source rejects a negative read length" {
   let input : &@mooncdb.ReadAt = @mooncdb.MemorySource::new(b"a")
   let result = Ok(input.read_at(0UL, -1)) catch { error => Err(error) }
-  assert_true(result is Err(@mooncdb.Io(_)))
+  assert_true(result is Err(Io(_)))
 }
 
 ///|
@@ -40,7 +40,7 @@ test "memory output rejects writing a gap" {
   let sink = @mooncdb.MemoryOutput::new()
   let output : &@mooncdb.WriteAt = sink
   let result = Ok(output.write_at(1UL, b"x"[:])) catch { error => Err(error) }
-  assert_true(result is Err(@mooncdb.Io(_)))
+  assert_true(result is Err(Io(_)))
   assert_eq(sink.bytes(), b"")
 }
 
@@ -50,7 +50,7 @@ test "memory output stays intact when a write exceeds the limit" {
   let output : &@mooncdb.WriteAt = sink
   output.write_at(0UL, b"abc"[:])
   let result = Ok(output.write_at(2UL, b"xy"[:])) catch { error => Err(error) }
-  assert_true(result is Err(@mooncdb.LimitExceeded(_)))
+  assert_true(result is Err(LimitExceeded(_)))
   assert_eq(sink.bytes(), b"abc")
 }
 
