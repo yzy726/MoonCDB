@@ -1,0 +1,24 @@
+The MoonCDB format implementation follows Daniel J. Bernstein's published
+CDB32 format description.
+https://cdb.cr.yp.to/format.html
+
+MoonBit core is an Apache-2.0 dependency bundled with the MoonBit toolchain.
+https://github.com/moonbitlang/core
+
+The interoperability example builds TinyCDB 0.81 from its original source
+archive mirrored by Debian. TinyCDB is Copyright (C) 2001–2023 Michael Tokarev
+and is distributed under the MIT license. Its source archive includes the
+license. MoonCDB ships its own test shim and fetches TinyCDB separately.
+https://www.corpit.ru/mjt/tinycdb.html
+https://deb.debian.org/debian/pool/main/t/tinycdb/tinycdb_0.81.orig.tar.gz
+Archive SHA-256 469de2d445bf54880f652f4b6dc95c7cdf6f5502c35524a45b2122d70d47ebc2
+
+examples/data/services.csv contains 11,542 normalized service-name, protocol
+and port records from IANA's Service Name and Transport Protocol Port Number
+Registry, retrieved on 2026-12-07. The snapshot retains input order, including
+multiple port assignments for the same service and protocol. It contains only
+the three fields used by the example. The registry generator and its filter
+are in examples/service_registry.py.
+https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv
+Source SHA-256 c4347af15b8942eb52d0ae8a4fb9eb337c309fe8c2d73ddab266051d4ee4fb4c
+Snapshot SHA-256 b8504509d745382b743de36380a5c518ef8b53a3a8e4395577996838f31511f7
