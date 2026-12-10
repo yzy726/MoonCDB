@@ -79,14 +79,112 @@ class CliTest(unittest.TestCase):
 
     def test_help_and_usage_errors(self):
         self.assertIn(b"mooncdb build", self.cli("--help").stdout)
+        self.assertIn(b"mooncdb verify", self.cli("--help").stdout)
+        self.assertIn(b"mooncdb stats", self.cli("--help").stdout)
+        self.assertIn(b"mooncdb batch", self.cli("--help").stdout)
+        self.assertIn(b"mooncdb publish", self.cli("--help").stdout)
         for args in (
             ("unknown",),
             ("build", "--output", "-"),
             ("dump", self.db, "--foo", "x"),
             ("get", self.db, "--all", "--all"),
+            ("verify", self.db, "--unknown"),
+            ("stats", self.db, "--unknown"),
+            ("batch", self.db, "--format", "xml"),
+            ("publish", "--output", "-"),
         ):
             with self.subTest(args=args):
                 self.assertTrue(self.cli(*args, status=2).stderr)
+
+    def test_verify_and_stats_json_and_corruption(self):
+        import json
+        self.build()
+        vres = self.cli("verify", self.db, "--json")
+        vdata = json.loads(vres.stdout.decode("utf-8"))
+        self.assertEqual(vdata["status"], "ok")
+        self.assertEqual(vdata["records"], 3)
+        self.assertEqual(vdata["occupied_slots"], 3)
+
+        sres = self.cli("stats", self.db, "--json")
+        sdata = json.loads(sres.stdout.decode("utf-8"))
+        self.assertEqual(sdata["occupied_slots"], 3)
+        self.assertEqual(sdata["total_slots"], 6)
+
+        # Corrupt a byte in the hash table and ensure verify catches it.
+        raw = bytearray(self.db.read_bytes())
+        raw[-1] ^= 0xFF
+        corrupt = self.work / "corrupt.cdb"
+        corrupt.write_bytes(bytes(raw))
+        self.cli("verify", corrupt, status=2)
+
+    def test_jsonl_build_dump_and_batch_queries(self):
+        import json
+        self.build()
+        jsonl_out = self.work / "dump.jsonl"
+        self.cli("dump", self.db, "--format", "jsonl", "--output", jsonl_out)
+        rebuilt = self.work / "rebuilt.cdb"
+        self.cli("build", "--input", jsonl_out, "--format", "jsonl", "--output", rebuilt)
+        self.assertEqual(rebuilt.read_bytes(), self.db.read_bytes())
+
+        # Batch query in hex format with --all
+        queries = b"00ff\naabb\n\n"
+        bres = self.cli("batch", rebuilt, "--format", "hex", "--all", stdin=queries)
+        lines = [json.loads(line) for line in bres.stdout.decode("utf-8").splitlines()]
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0]["status"], "hit")
+        self.assertEqual(lines[0]["values_hex"], [b"x\n\x00y".hex(), ""])
+        self.assertEqual(lines[1]["status"], "miss")
+        self.assertEqual(lines[1]["values_hex"], [])
+
+        # Batch query in jsonl format (single value mode)
+        jqueries = b'{"key_hex":"00ff"}\n{"key":""}\n{"key":"nope"}\n'
+        bres2 = self.cli("batch", rebuilt, "--format", "jsonl", stdin=jqueries)
+        lines2 = [json.loads(line) for line in bres2.stdout.decode("utf-8").splitlines()]
+        self.assertEqual(len(lines2), 3)
+        self.assertEqual(lines2[0]["value_hex"], b"x\n\x00y".hex())
+        self.assertEqual(lines2[1]["value_hex"], b"v".hex())
+        self.assertEqual(lines2[2]["status"], "miss")
+
+    def test_spooled_build_matches_regular_build(self):
+        self.build()
+        spooled = self.work / "spooled.cdb"
+        self.cli(
+            "build",
+            "--input",
+            self.frames,
+            "--output",
+            spooled,
+            "--spool-dir",
+            self.work,
+            "--max-index-bytes",
+            "64",
+            "--max-open-files",
+            "2",
+        )
+        self.assertEqual(spooled.read_bytes(), self.db.read_bytes())
+        self.cli("verify", spooled)
+
+    def test_publish_replaces_existing_and_protects_on_failure(self):
+        import json
+        self.build()
+        v1 = self.db.read_bytes()
+
+        # Malformed publish input must leave existing DB untouched.
+        self.cli("publish", "--output", self.db, stdin=FRAME[:-1], status=2)
+        self.assertEqual(self.db.read_bytes(), v1)
+
+        # Path conflict (input == output) must fail without touching DB.
+        self.cli("publish", "--input", self.db, "--output", self.db, status=2)
+        self.assertEqual(self.db.read_bytes(), v1)
+
+        # Valid publish replaces existing DB cleanly.
+        v2_frame = b"+2,3:k2->new\n\n"
+        pres = self.cli("publish", "--output", self.db, "--json", stdin=v2_frame)
+        pdata = json.loads(pres.stdout.decode("utf-8"))
+        self.assertEqual(pdata["status"], "committed")
+        self.assertEqual(pdata["records"], 1)
+        self.assertEqual(self.cli("get", self.db, "--key-hex", b"k2".hex()).stdout, b"new")
+        self.cli("get", self.db, "--key-hex", "00ff", status=1)
 
 
 if __name__ == "__main__":

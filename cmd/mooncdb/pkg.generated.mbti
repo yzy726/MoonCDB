@@ -6,6 +6,7 @@ package "Ag108/MoonCDB/cmd/mooncdb"
 // Errors
 
 // Types and methods
+type HexLineReader
 
 // Type aliases
 

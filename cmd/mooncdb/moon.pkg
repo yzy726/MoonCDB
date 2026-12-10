@@ -1,6 +1,7 @@
 import {
   "Ag108/MoonCDB" @cdb,
   "Ag108/MoonCDB/native",
+  "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 }
