@@ -2,6 +2,6 @@ import {
   "Ag108/MoonCDB",
 }
 
-supported_targets = "native+js"
+supported_targets = "native+js+wasm-gc"
 
 pkgtype(kind: "executable")

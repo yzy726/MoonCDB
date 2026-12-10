@@ -6,9 +6,27 @@ pub fn build(Iter[Record], &WriteAt, limits? : BuildLimits) -> BuildStats raise 
 
 pub fn build_bytes(Iter[Record], limits? : BuildLimits) -> Bytes raise CdbError
 
+pub fn build_spooled(Iter[Record], &WriteAt, &SpoolStore, limits? : SpoolBuildLimits) -> SpoolBuildStats raise CdbError
+
+pub fn decode_hex(StringView, max_bytes? : Int32) -> Bytes raise CdbError
+
+pub fn encode_hex(BytesView) -> String
+
+pub fn stats(&ReadAt, limits? : ReadLimits) -> DbStats raise CdbError
+
+pub fn stats_bytes(Bytes, limits? : ReadLimits) -> DbStats raise CdbError
+
+pub fn verify(&ReadAt, limits? : VerifyLimits) -> VerifyStats raise CdbError
+
+pub fn verify_bytes(Bytes, limits? : VerifyLimits) -> VerifyStats raise CdbError
+
+pub fn write_batch_result_jsonl((BytesView) -> Unit raise CdbError, BatchResult, all? : Bool) -> Unit raise CdbError
+
 pub fn write_frame((BytesView) -> Unit raise CdbError, BytesView, BytesView) -> Unit raise CdbError
 
 pub fn write_frame_end((BytesView) -> Unit raise CdbError) -> Unit raise CdbError
+
+pub fn write_jsonl_record((BytesView) -> Unit raise CdbError, BytesView, BytesView) -> Unit raise CdbError
 
 // Errors
 pub(all) suberror CdbError {
@@ -20,6 +38,17 @@ pub(all) suberror CdbError {
 pub fn CdbError::message(Self) -> String
 
 // Types and methods
+pub(all) struct BatchResult {
+  key : Bytes
+  status : BatchStatus
+  probes : UInt32
+}
+
+pub(all) enum BatchStatus {
+  Hit(Array[Bytes])
+  Miss
+}
+
 pub(all) struct BuildLimits {
   max_file_bytes : UInt64
   max_key_bytes : Int32
@@ -43,9 +72,28 @@ pub fn Builder::add(Self, BytesView, BytesView) -> Unit raise CdbError
 pub fn Builder::finish(Self) -> BuildStats raise CdbError
 pub fn Builder::new(&WriteAt, limits? : BuildLimits) -> Self raise CdbError
 
+pub(all) struct DbStats {
+  file_bytes : UInt64
+  data_bytes : UInt64
+  index_bytes : UInt64
+  total_slots : UInt64
+  occupied_slots : UInt64
+  non_empty_buckets : Int32
+  min_non_empty_bucket_slots : UInt32
+  max_bucket_slots : UInt32
+  max_bucket_occupied : UInt32
+  max_probe_length : UInt32
+  total_probe_steps : UInt64
+}
+
 type FrameReader
 pub fn FrameReader::new((Int32) -> Bytes raise CdbError, limits? : BuildLimits) -> Self raise CdbError
 pub fn FrameReader::next(Self) -> Record? raise CdbError
+
+type JsonlReader
+pub fn JsonlReader::new((Int32) -> Bytes raise CdbError, limits? : BuildLimits) -> Self raise CdbError
+pub fn JsonlReader::next(Self) -> Record? raise CdbError
+pub fn JsonlReader::next_key(Self) -> Bytes? raise CdbError
 
 type Matches
 pub fn Matches::next(Self) -> Bytes? raise CdbError
@@ -64,6 +112,16 @@ pub fn MemorySource::read_at(Self, UInt64, Int32) -> Bytes raise CdbError
 pub fn MemorySource::size(Self) -> UInt64 raise CdbError
 pub impl ReadAt for MemorySource
 
+type MemorySpool
+pub fn MemorySpool::append_bucket(Self, Int32, BytesView) -> Unit raise CdbError
+pub fn MemorySpool::bucket_bytes(Self, Int32) -> UInt64 raise CdbError
+pub fn MemorySpool::cleanup(Self) -> Unit
+pub fn MemorySpool::is_cleaned(Self) -> Bool
+pub fn MemorySpool::new(max_bytes? : UInt64) -> Self
+pub fn MemorySpool::peak_bytes(Self) -> UInt64
+pub fn MemorySpool::read_bucket(Self, Int32, UInt64, Int32) -> Bytes raise CdbError
+pub impl SpoolStore for MemorySpool
+
 pub(all) struct ReadLimits {
   max_file_bytes : UInt64
   max_key_bytes : Int32
@@ -78,6 +136,8 @@ type Reader
 pub fn Reader::from_bytes(Bytes, limits? : ReadLimits) -> Self raise CdbError
 pub fn Reader::get(Self, BytesView) -> Bytes? raise CdbError
 pub fn Reader::get_all(Self, BytesView) -> Matches raise CdbError
+pub fn Reader::get_batch(Self, Iter[Bytes], all? : Bool) -> Array[BatchResult] raise CdbError
+pub fn Reader::lookup_batch_item(Self, Bytes, all? : Bool) -> BatchResult raise CdbError
 pub fn Reader::open(&ReadAt, limits? : ReadLimits) -> Self raise CdbError
 pub fn Reader::records(Self) -> RecordCursor
 
@@ -89,12 +149,70 @@ pub(all) struct Record {
 type RecordCursor
 pub fn RecordCursor::next(Self) -> Record? raise CdbError
 
+pub(all) struct SpoolBuildLimits {
+  max_file_bytes : UInt64
+  max_key_bytes : Int32
+  max_value_bytes : Int32
+  max_records : Int32
+  max_index_bytes : UInt64
+  max_spool_bytes : UInt64
+  max_index_probes : UInt64
+}
+pub fn SpoolBuildLimits::default() -> Self
+
+pub(all) struct SpoolBuildStats {
+  records : Int32
+  bytes : UInt64
+  slots : UInt64
+  buckets : Int32
+  max_bucket_slots : Int32
+  spooled_bytes : UInt64
+  peak_index_bytes : UInt64
+}
+
+type SpoolBuilder
+pub fn SpoolBuilder::abort(Self) -> Unit
+pub fn SpoolBuilder::add(Self, BytesView, BytesView) -> Unit raise CdbError
+pub fn SpoolBuilder::finish(Self) -> SpoolBuildStats raise CdbError
+pub fn SpoolBuilder::new(&WriteAt, &SpoolStore, limits? : SpoolBuildLimits) -> Self raise CdbError
+
+pub(all) struct VerifyLimits {
+  max_file_bytes : UInt64
+  max_key_bytes : Int32
+  max_value_bytes : Int32
+  max_records : Int32
+  max_index_bytes : UInt64
+  max_read_bytes : UInt64
+}
+pub fn VerifyLimits::default() -> Self
+
+pub(all) struct VerifyStats {
+  records : Int32
+  file_bytes : UInt64
+  data_bytes : UInt64
+  index_bytes : UInt64
+  total_slots : UInt64
+  occupied_slots : UInt64
+  non_empty_buckets : Int32
+  max_bucket_slots : UInt32
+  max_bucket_records : Int32
+  max_probe_length : UInt32
+  total_probe_steps : UInt64
+}
+
 // Type aliases
 
 // Traits
 pub(open) trait ReadAt {
   fn size(Self) -> UInt64 raise CdbError
   fn read_at(Self, UInt64, Int32) -> Bytes raise CdbError
+}
+
+pub(open) trait SpoolStore {
+  fn append_bucket(Self, Int32, BytesView) -> Unit raise CdbError
+  fn read_bucket(Self, Int32, UInt64, Int32) -> Bytes raise CdbError
+  fn bucket_bytes(Self, Int32) -> UInt64 raise CdbError
+  fn cleanup(Self) -> Unit
 }
 
 pub(open) trait WriteAt {
