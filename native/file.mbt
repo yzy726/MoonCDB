@@ -3,7 +3,7 @@ priv type RawFile
 
 ///|
 #borrow(path)
-extern "C" fn raw_open(path : Bytes, create : Int32) -> RawFile = "mooncdb_file_open"
+extern "C" fn raw_open(path : Bytes, mode : Int32) -> RawFile = "mooncdb_file_open"
 
 ///|
 extern "C" fn raw_standard(number : Int32) -> RawFile = "mooncdb_file_standard"
@@ -17,8 +17,38 @@ extern "C" fn raw_status(handle : RawFile) -> Int32 = "mooncdb_file_status"
 extern "C" fn raw_close(handle : RawFile) -> Int32 = "mooncdb_file_close"
 
 ///|
+#borrow(handle)
+extern "C" fn raw_sync(handle : RawFile) -> Int32 = "mooncdb_file_sync"
+
+///|
+#borrow(path)
+extern "C" fn raw_dir_sync(path : Bytes) -> Int32 = "mooncdb_dir_sync"
+
+///|
 #borrow(path)
 extern "C" fn raw_remove(path : Bytes) -> Int32 = "mooncdb_file_remove"
+
+///|
+#borrow(path)
+extern "C" fn raw_dir_create(path : Bytes) -> Int32 = "mooncdb_dir_create"
+
+///|
+#borrow(path)
+extern "C" fn raw_dir_remove(path : Bytes) -> Int32 = "mooncdb_dir_remove"
+
+///|
+#borrow(src, dst)
+extern "C" fn raw_replace(src : Bytes, dst : Bytes) -> Int32 = "mooncdb_replace_file"
+
+///|
+#borrow(a, b)
+extern "C" fn raw_same_file(a : Bytes, b : Bytes) -> Int32 = "mooncdb_same_file"
+
+///|
+extern "C" fn raw_pid() -> Int64 = "mooncdb_pid"
+
+///|
+extern "C" fn raw_is_windows() -> Int32 = "mooncdb_is_windows"
 
 ///|
 #borrow(handle)
@@ -72,6 +102,18 @@ pub fn File::create_new(path : StringView) -> File raise @MoonCDB.CdbError {
 }
 
 ///|
+/// Exclusively creates a temporary read/write binary file.
+fn File::create_temp_rw(path : StringView) -> File raise @MoonCDB.CdbError {
+  wrap(raw_open(@utf8.encode(path), 2), "creating temporary spool file")
+}
+
+///|
+/// Re-opens an existing temporary read/write binary file.
+fn File::open_rw(path : StringView) -> File raise @MoonCDB.CdbError {
+  wrap(raw_open(@utf8.encode(path), 3), "reopening temporary spool file")
+}
+
+///|
 /// Uses standard input in binary mode.
 pub fn File::stdin() -> File raise @MoonCDB.CdbError {
   wrap(raw_standard(0), "opening standard input")
@@ -87,6 +129,12 @@ pub fn File::stdout() -> File raise @MoonCDB.CdbError {
 /// Uses standard error in binary mode.
 pub fn File::stderr() -> File raise @MoonCDB.CdbError {
   wrap(raw_standard(2), "opening standard error")
+}
+
+///|
+/// Flushes buffered data and calls fsync / _commit on an owned output file.
+pub fn File::sync(self : File) -> Unit raise @MoonCDB.CdbError {
+  check_io(raw_sync(self.handle), "syncing file")
 }
 
 ///|
@@ -187,4 +235,27 @@ pub fn write_new_file(
     }
     raise error
   }
+}
+
+///|
+/// Removes a file at the given path.
+pub fn remove_file(path : StringView) -> Unit raise @MoonCDB.CdbError {
+  check_io(raw_remove(@utf8.encode(path)), "removing file")
+}
+
+///|
+/// Returns true if both paths exist and refer to the same underlying file.
+pub fn is_same_file(
+  a : StringView,
+  b : StringView,
+) -> Bool raise @MoonCDB.CdbError {
+  let status = raw_same_file(@utf8.encode(a), @utf8.encode(b))
+  check_io(status, "comparing file identity")
+  status == 1
+}
+
+///|
+/// Returns true when running on Windows.
+pub fn is_windows() -> Bool {
+  raw_is_windows() != 0
 }

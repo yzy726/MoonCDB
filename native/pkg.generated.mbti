@@ -6,6 +6,14 @@ import {
 }
 
 // Values
+pub fn is_same_file(StringView, StringView) -> Bool raise @MoonCDB.CdbError
+
+pub fn is_windows() -> Bool
+
+pub fn publish_stream(StringView, () -> @MoonCDB.Record? raise @MoonCDB.CdbError, input_path? : StringView?, options? : PublishOptions) -> PublishOutcome raise @MoonCDB.CdbError
+
+pub fn remove_file(StringView) -> Unit raise @MoonCDB.CdbError
+
 pub fn write_new_file(StringView, (File) -> Unit raise @MoonCDB.CdbError) -> Unit raise @MoonCDB.CdbError
 
 // Errors
@@ -21,10 +29,62 @@ pub fn File::size(Self) -> UInt64 raise @MoonCDB.CdbError
 pub fn File::stderr() -> Self raise @MoonCDB.CdbError
 pub fn File::stdin() -> Self raise @MoonCDB.CdbError
 pub fn File::stdout() -> Self raise @MoonCDB.CdbError
+pub fn File::sync(Self) -> Unit raise @MoonCDB.CdbError
 pub fn File::write(Self, BytesView) -> Unit raise @MoonCDB.CdbError
 pub fn File::write_at(Self, UInt64, BytesView) -> Unit raise @MoonCDB.CdbError
 pub impl @MoonCDB.ReadAt for File
 pub impl @MoonCDB.WriteAt for File
+
+type FileSpool
+pub fn FileSpool::append_bucket(Self, Int32, BytesView) -> Unit raise @MoonCDB.CdbError
+pub fn FileSpool::bucket_bytes(Self, Int32) -> UInt64 raise @MoonCDB.CdbError
+pub fn FileSpool::cleanup(Self) -> Unit
+pub fn FileSpool::directory(Self) -> String
+pub fn FileSpool::new(StringView, max_open_files? : Int32, max_bytes? : UInt64) -> Self raise @MoonCDB.CdbError
+pub fn FileSpool::peak_bytes(Self) -> UInt64
+pub fn FileSpool::peak_open_files(Self) -> Int32
+pub fn FileSpool::read_bucket(Self, Int32, UInt64, Int32) -> Bytes raise @MoonCDB.CdbError
+pub impl @MoonCDB.SpoolStore for FileSpool
+
+pub(all) enum PublishDurability {
+  FullSynced
+  FileSyncedOnly
+  NotSynced
+}
+
+pub(all) enum PublishFault {
+  NoFault
+  BeforeStagingCreate
+  DuringWriteRecord(Int32)
+  BeforeFinish
+  CorruptBeforeVerify
+  BeforeCommit
+  AfterCommitSync
+}
+
+pub(all) struct PublishOptions {
+  build_limits : @MoonCDB.SpoolBuildLimits
+  verify_limits : @MoonCDB.VerifyLimits
+  max_open_spool_files : Int32
+  sync_file : Bool
+  sync_dir : Bool
+  fault : PublishFault
+}
+pub fn PublishOptions::default() -> Self
+
+pub(all) enum PublishOutcome {
+  Committed(PublishReport)
+  CommittedSyncFailed(PublishReport, String)
+}
+
+pub(all) struct PublishReport {
+  build_stats : @MoonCDB.SpoolBuildStats
+  verify_stats : @MoonCDB.VerifyStats
+  durability : PublishDurability
+  atomic_visibility : Bool
+  peak_spool_bytes : UInt64
+  peak_open_spool_files : Int32
+}
 
 // Type aliases
 
