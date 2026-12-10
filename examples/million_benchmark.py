@@ -7,7 +7,6 @@ to prove bounded spooled construction does not load all values into memory.
 
 import argparse
 import ctypes
-from ctypes import wintypes
 import json
 import os
 from pathlib import Path
@@ -19,6 +18,8 @@ import time
 
 
 def poll_peak_rss_windows(proc: subprocess.Popen, result: dict, stop: threading.Event):
+    from ctypes import wintypes
+
     class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
         _fields_ = [
             ("cb", wintypes.DWORD),
@@ -131,6 +132,7 @@ def stream_dataset(
             proc.stdin.write(b"".join(chunks))
         proc.stdin.write(b"\n")
         proc.stdin.close()
+        proc.stdin = None
         stdout_bytes, stderr_bytes = proc.communicate(timeout=600)
     finally:
         stop.set()
