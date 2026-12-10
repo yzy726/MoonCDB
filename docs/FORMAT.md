@@ -30,3 +30,21 @@ One record is `+<key length>,<value length>:<key>-><value>\n`. Lengths count raw
 | In-memory output             | 256 MiB                                                       |
 
 The index budget counts eight bytes per retained record and sixteen bytes per record in the largest bucket for its temporary table. Actual memory use also includes runtime allocation overhead, hash-table buffers, and key and value buffers. Native files use wide offsets. In-memory buffers remain subject to the backend's allocation limits. The CLI uses the default limits.
+
+
+## JSONL binary record format (0.2.0)
+
+Each non-empty line is a JSON object:
+
+- Canonical output: `{"key_hex":"<lowercase-hex>","value_hex":"<lowercase-hex>"}\n` (lossless for arbitrary binary bytes including NUL, LF, and non-UTF-8).
+- Input accepts either `key_hex` or JSON string `key` (UTF-8 with standard JSON escapes), and either `value_hex` or JSON string `value`. Duplicate fields, unknown fields, missing fields, invalid hex, and control bytes are rejected with `InvalidData`.
+
+## Full database verification invariants (0.2.0)
+
+`verify` checks all structural and semantic invariants beyond lazy lookup:
+
+1. Header and bucket ranges are valid, disjoint, and consistent with `data_end`.
+2. Sequential records in `[2048, data_end)` fit within `data_end` with no trailing garbage.
+3. Every occupied slot references an exact record offset, resides in bucket `hash & 255`, matches the actual key's 32-bit hash, is reachable from `(hash >> 8) % slots` without hitting an empty slot, and references each record at most once.
+4. Every data record in `[2048, data_end)` is referenced by an index slot (no unindexed records).
+5. Auxiliary verification memory is bounded by `VerifyLimits.max_index_bytes`.

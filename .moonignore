@@ -17,6 +17,7 @@
 /docs/*
 !/docs/API.md
 !/docs/FORMAT.md
+!/docs/PUBLISH.md
 **/_build/
 **/__pycache__/
 **/.mooncakes/

@@ -1,4 +1,4 @@
-"""Package 0.1.0, install its CLI, and run an independent library consumer."""
+"""Package 0.2.0, install its CLI, and run an independent library consumer."""
 
 import argparse
 import json
@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCAL_ONLY = {
     "goal.md", "ai_usage.md", "agents.md", "claude.md", "copilot-instructions.md",
     "interop.md", "benchmarks.md", ".agent-workplace", ".agents", ".codex", ".local",
+    "项目申报书.md",
 }
 
 
@@ -44,7 +45,7 @@ def verify(archive, work):
     assert len(candidates) == 1, candidates
     module = candidates[0]
     manifest = (module / "moon.mod").read_text(encoding="utf-8")
-    assert 'version = "0.1.0"' in manifest
+    assert 'version = "0.2.0"' in manifest
     assert 'readme = "README.mbt.md"' in manifest
     assert (module / "README.mbt.md").is_file()
     assert not (module / "README.md").exists()
@@ -63,6 +64,37 @@ def verify(archive, work):
     assert output == b"53"
     assert subprocess.check_output([executable, "dump", database], timeout=30) == frame
 
+    # Verify 0.2.0 CLI commands: verify, stats, batch, publish.
+    vdata = json.loads(
+        subprocess.check_output([executable, "verify", database, "--json"], timeout=30).decode("utf-8")
+    )
+    assert vdata["status"] == "ok" and vdata["records"] == 1
+    sdata = json.loads(
+        subprocess.check_output([executable, "stats", database, "--json"], timeout=30).decode("utf-8")
+    )
+    assert sdata["occupied_slots"] == 1
+    b_out = subprocess.check_output(
+        [executable, "batch", database, "--format", "jsonl"],
+        input=b'{"key":"domain/tcp"}\n{"key":"missing"}\n',
+        timeout=30,
+    )
+    rows = [json.loads(line) for line in b_out.decode("utf-8").splitlines()]
+    assert rows[0]["status"] == "hit" and rows[1]["status"] == "miss"
+    pdata = json.loads(
+        subprocess.check_output(
+            [executable, "publish", "--output", database, "--json"],
+            input=b"+10,3:domain/tcp->530\n\n",
+            timeout=30,
+        ).decode("utf-8")
+    )
+    assert pdata["status"] == "committed"
+    assert (
+        subprocess.check_output(
+            [executable, "get", database, "--key-hex", b"domain/tcp".hex()], timeout=30
+        )
+        == b"530"
+    )
+
     example = module / "examples" / "memory_lookup"
     consumer = work / "consumer"
     consumer.mkdir()
@@ -72,12 +104,12 @@ def verify(archive, work):
     (consumer / "moon.work").write_text(
         f'members = [".", {json.dumps(dependency)}]\n', encoding="utf-8"
     )
-    for target in ("js", "native"):
+    for target in ("js", "wasm-gc", "native"):
         result = subprocess.check_output(
             ["moon", "run", "--target", target, "."], cwd=consumer, timeout=120
         )
         assert result.strip() == b"memory_lookup: domain/tcp -> 53"
-    print("Ag108/MoonCDB 0.1.0: installed CLI and independent native/JS consumer passed")
+    print("Ag108/MoonCDB 0.2.0: installed CLI and independent native/JS/wasm-gc consumer passed")
 
 
 def main():

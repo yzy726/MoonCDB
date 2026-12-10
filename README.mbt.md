@@ -1,10 +1,10 @@
 # MoonCDB
 
-MoonCDB builds and queries DJB CDB32 databases. Keys and values are byte sequences, duplicate keys keep their values, and records can be exported in file order. The MoonBit library runs on native and JavaScript. The native adapter and CLI support Windows and Linux.
+MoonCDB builds, verifies, safely publishes, and queries DJB CDB32 databases. Keys and values are raw byte sequences, duplicate keys preserve multiplicity, and records can be exported in file order. The core MoonBit library runs on `native`, `js`, and `wasm-gc`. The native file adapter and CLI support Windows and Linux.
 
 ## Install from source
 
-Use MoonBit `0.10.20+65efd5b93` and the platform's C toolchain. Run the install command from the source checkout or the unpacked 0.1.0 module archive.
+Use the MoonBit toolchain and the platform's C toolchain. Run the install command from the source checkout or the unpacked 0.2.0 module archive.
 
 ```sh
 moon install ./cmd/mooncdb --bin ./_build/bin
@@ -12,31 +12,34 @@ moon install ./cmd/mooncdb --bin ./_build/bin
 
 Add `_build/bin` to your PATH or run the executable by its full path. On Windows the installed executable is `mooncdb.exe`.
 
-## Build, look up, and export
+## Build, verify, publish, and look up
 
-A cdbmake stream uses decimal lengths and ends in a blank line. This example builds a database with a single record.
+A cdbmake stream uses decimal lengths and ends in a blank line. MoonCDB 0.2.0 also supports binary-safe JSONL records (`--format jsonl`), bounded per-bucket spooled builds, full database verification, bucket/probe statistics, ordered batch lookup, and verified snapshot publishing.
 
 ```sh
 printf '+10,2:domain/tcp->53\n\n' > services.cdbmake
 mooncdb build --input services.cdbmake --output services.cdb
+mooncdb verify services.cdb --json
+mooncdb stats services.cdb --json
 mooncdb get services.cdb --key-hex 646f6d61696e2f746370
 mooncdb get services.cdb --key-hex 646f6d61696e2f746370 --all
+mooncdb batch services.cdb --format jsonl < queries.jsonl
 mooncdb dump services.cdb --output services-export.cdbmake
+mooncdb publish --input services.cdbmake --output services.cdb --json
 ```
 
-`get` writes the first matching value as raw bytes. `--all` writes one cdbmake frame per match in probe order and terminates the stream with a blank line. Hex keys accept either case and an empty hex string selects the empty key. `build` reads stdin when `--input` is omitted or `-`. `dump` writes stdout when `--output` is omitted or `-`. A named output is created exclusively.
+`get` writes the first matching value as raw bytes. `--all` writes one cdbmake frame per match in probe order and terminates the stream with a blank line. `build` creates a named output exclusively; use `publish` to verify and replace an existing database snapshot.
 
-| Status | Meaning                                      |
-| ------ | -------------------------------------------- |
-| 0      | Build or dump completed, or a lookup matched |
-| 1      | Lookup missed, with empty stdout             |
-| 2      | Usage, I/O, format or resource-limit error   |
-
-Stream output can contain records already written when a later operation fails. Use the exit status before consuming the stream as a complete export.
+| Status | Meaning                                                               |
+| ------ | --------------------------------------------------------------------- |
+| 0      | Operation completed or lookup matched                                 |
+| 1      | `get` lookup missed, with empty stdout                                |
+| 2      | Usage, I/O, format or resource-limit error (existing target intact)   |
+| 3      | `publish` committed replacement, but post-commit directory sync failed |
 
 ## Library
 
-Import `Ag108/MoonCDB` in `moon.pkg`. The same reader works with immutable bytes and with a seekable source.
+Import `Ag108/MoonCDB` in `moon.pkg`. The reader, verifier, and bounded spooled builder work across `native`, `js`, and `wasm-gc`.
 
 ```mbt check
 ///|
@@ -45,25 +48,30 @@ test "readme lookup" {
   let bytes = @MoonCDB.build_bytes(records.iter())
   let reader = @MoonCDB.Reader::from_bytes(bytes)
   assert_eq(reader.get(b"domain/tcp"[:]), Some(b"53"))
+  assert_eq(@MoonCDB.verify_bytes(bytes).records, 1)
 }
 ```
 
-See the [API guide](docs/API.md) and the [CDB32 layout and limits](docs/FORMAT.md).
+See the [API guide](docs/API.md), [CDB32 layout and limits](docs/FORMAT.md), and [Safe publish and durability](docs/PUBLISH.md).
 
 ## Run the examples
 
-Build the two native executables with `moon build --release --target native`. Use the generated paths printed by MoonBit for `CLI` and `READ_COUNTER` below. The Python examples use Python 3.12 or later. TinyCDB requires a C compiler such as GCC or Clang on Linux or MinGW GCC on Windows.
+Build the native executables with `moon build --release --target native`. Use the generated paths printed by MoonBit for `CLI` and `READ_COUNTER` below.
 
-| Example                     | Run                                                                                               |
-| --------------------------- | ------------------------------------------------------------------------------------------------- |
-| Memory lookup               | From `examples/memory_lookup`, run `moon run --target js .` or `moon run --target native .` |
-| Binary round-trip           | `python examples/binary_roundtrip.py CLI`                                                       |
-| Repeated and colliding keys | `python examples/repeated_and_colliding_keys.py CLI`                                            |
-| TinyCDB both ways           | `python examples/tinycdb_both_ways.py CLI`                                                      |
-| IANA service registry       | `python examples/service_registry.py demo CLI READ_COUNTER`                                     |
+| Example                        | Run                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| 1. Memory lookup               | From `examples/memory_lookup`, run `moon run --target js .`, `--target wasm-gc .`, or `--target native .` |
+| 2. Binary round-trip           | `python examples/binary_roundtrip.py CLI`                                                               |
+| 3. Repeated and colliding keys | `python examples/repeated_and_colliding_keys.py CLI`                                                    |
+| 4. TinyCDB both ways           | `python examples/tinycdb_both_ways.py CLI`                                                              |
+| 5. IANA service registry       | `python examples/service_registry.py demo CLI READ_COUNTER`                                             |
+| 6. Bounded spooled build       | `python examples/spooled_large_build.py CLI`                                                            |
+| 7. Full verify and stats       | `python examples/full_verify_and_stats.py CLI`                                                          |
+| 8. JSONL and batch query       | `python examples/batch_query_jsonl.py CLI`                                                              |
+| 9. Safe snapshot publish       | `python examples/safe_publish_snapshot.py CLI`                                                          |
+| 10. External consumer interop  | `python examples/external_consumer_interop.py CLI`                                                      |
 
-The last example uses the checked-in IANA snapshot. The independently generated 100,000-record sample runs with
-`python examples/offset_benchmark.py CLI READ_COUNTER`. The report counts logical bytes and calls at the `ReadAt` interface and reports the longest probe for the fixed hit and miss sets.
+Benchmarks: `python examples/offset_benchmark.py CLI READ_COUNTER` (100,000-record offset read stats) and `python examples/million_benchmark.py CLI` (1,000,000-record >256 MiB bounded build & RSS comparison).
 
 ## Project checks
 
@@ -71,8 +79,10 @@ The last example uses the checked-in IANA snapshot. The independently generated 
 moon fmt --check
 moon check --target native --warn-list +73 --deny-warn --no-mbti
 moon check --target js --deny-warn --no-mbti
+moon check --target wasm-gc --deny-warn --no-mbti
 moon test --target native
 moon test --target js
+moon test --target wasm-gc
 moon info --target native
 python tests/cli_test.py CLI
 python tests/package_test.py
