@@ -11,7 +11,7 @@ MoonCDB explicitly separates **visibility atomicity** (whether concurrent reader
 | Linux (local POSIX FS) | `rename(staging, target)` | Atomic (`atomic_visibility: true`) | Existing open readers keep reading the old inode; new readers immediately see the new snapshot | `fflush` + `fsync(fd)` | `open(dir, O_DIRECTORY)` + `fsync(dir_fd)` | `full_synced` (or `not_synced` with `--no-sync`) |
 | Windows (NTFS) | `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)` | Non-POSIX (`atomic_visibility: false`) | If an active reader holds the target open via standard `fopen("rb")`, replacement fails with sharing/access error (`Io`), preserving the existing database intact and cleaning up the staging file | `fflush` + `_commit(fd)` | Not supported for unprivileged handles | `file_synced_only` (or `not_synced` with `--no-sync`) |
 
-Crash durability claims apply **only** when the platform implements and succeeds on both file sync and directory sync (`durability: full_synced`).
+`full_synced` records successful file and directory sync calls on a local Linux filesystem. Storage devices and filesystems can have different power-loss guarantees. The tests exercise system calls, reader visibility and error handling. They do not simulate a physical power cut. Use a trusted destination directory and keep its path stable during the operation.
 
 ## Failure States and Recovery
 
@@ -32,8 +32,11 @@ Crash durability claims apply **only** when the platform implements and succeeds
 - `BeforeStagingCreate`
 - `DuringWriteRecord(index)`
 - `BeforeFinish`
+- `DuringHeaderBackfill` (writes the first descriptor, then interrupts the header rewrite)
 - `CorruptBeforeVerify` (corrupts header bytes before `verify` runs)
 - `BeforeCommit`
 - `AfterCommitSync` (verifies `CommittedSyncFailed` is returned while the new snapshot is live)
 
-For all pre-commit faults, tests re-open the target database and verify identical bytes and lookup results.
+For all pre-commit faults, tests re-open the target database and verify identical bytes and lookup results. A separate test rejects a staged database that exceeds the verifier's auxiliary index budget.
+
+Run `python examples/safe_publish_snapshot.py CLI --report snapshot.json` on a local filesystem with hard-link support. The script checks input aliases, reopens the database after failures, compares SHA-256 and record contents, and checks for leftover files. On Linux it keeps an old file open across replacement and repeatedly reads the published path during 16 more replacements. On Windows it checks the sharing failure and retries after closing the reader. CI archives the results for each platform.

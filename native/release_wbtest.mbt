@@ -121,6 +121,7 @@ test "native release: all pre-commit injected faults preserve existing database 
     BeforeStagingCreate,
     DuringWriteRecord(1),
     BeforeFinish,
+    DuringHeaderBackfill,
     CorruptBeforeVerify,
     BeforeCommit,
   ]
@@ -136,6 +137,10 @@ test "native release: all pre-commit injected faults preserve existing database 
       e => Err(e)
     }
     assert_true(res is Err(_))
+    if fault is DuringHeaderBackfill {
+      guard res is Err(Io(msg)) else { fail("expected backfill I/O failure") }
+      assert_true(msg.contains("backfill"))
+    }
     // Re-open existing DB and verify exact bytes and query results.
     assert_eq(read_all_bytes(path[:]), before_bytes)
     let db = File::open(path[:])
@@ -274,25 +279,61 @@ test "native release: is_same_file distinguishes identical and distinct paths" {
 }
 
 ///|
-test "native release: Windows open-reader replacement failure preserves existing DB" {
-  if !is_windows() {
-    return
-  }
+test "native release: open readers retain old data and new readers see only the committed snapshot" {
   let path = test_path()
   defer discard_path(path[:])
   ignore(publish_stream(path[:], make_records_iter([(b"locked", b"v1")])))
   let before = read_all_bytes(path[:])
-  // Hold an active reader handle open on Windows.
   let open_reader = File::open(path[:])
+  defer ignore(raw_close(open_reader.handle))
+  let reader = @MoonCDB.Reader::open(open_reader)
   let res = Ok(publish_stream(path[:], make_records_iter([(b"locked", b"v2")]))) catch {
     e => Err(e)
   }
-  // On Windows, replacing a file open via standard fopen("rb") fails with sharing/access error
-  // and must leave the existing snapshot intact and readable.
-  let reader = @MoonCDB.Reader::open(open_reader)
-  assert_eq(reader.get(b"locked"[:]), Some(b"v1"))
-  open_reader.close()
-  if res is Err(_) {
+  if is_windows() {
+    assert_true(res is Err(Io(_)))
     assert_eq(read_all_bytes(path[:]), before)
+  } else {
+    guard res is Ok(Committed(report)) else {
+      fail("expected rename to succeed")
+    }
+    assert_true(report.atomic_visibility)
+    assert_true(report.durability is FullSynced)
   }
+  let fresh = File::open(path[:])
+  defer ignore(raw_close(fresh.handle))
+  let expected = if is_windows() { b"v1" } else { b"v2" }
+  assert_eq(@MoonCDB.Reader::open(fresh).get(b"locked"[:]), Some(expected))
+  assert_eq(reader.get(b"locked"[:]), Some(b"v1"))
+}
+
+///|
+test "native release: spool and directory sync use the target parent on each OS" {
+  let path = "db/sub\\name.cdb"
+  assert_eq(parent_dir_of(path[:]), if is_windows() { "db/sub" } else { "db" })
+  if !is_windows() {
+    assert_eq(join_path("dir\\", "file"), "dir\\/file")
+  }
+}
+
+///|
+test "native release: verifier limits fail before commit and keep the live file" {
+  let path = test_path()
+  defer discard_path(path[:])
+  ignore(publish_stream(path[:], make_records_iter([(b"k", b"old")])))
+  let before = read_all_bytes(path[:])
+  let options : PublishOptions = {
+    ..PublishOptions::default(),
+    verify_limits: {
+      ..@MoonCDB.VerifyLimits::default(),
+      max_index_bytes: 11UL,
+    },
+  }
+  let res = Ok(
+    publish_stream(path[:], make_records_iter([(b"k", b"new")]), options~),
+  ) catch {
+    e => Err(e)
+  }
+  assert_true(res is Err(LimitExceeded(_)))
+  assert_eq(read_all_bytes(path[:]), before)
 }

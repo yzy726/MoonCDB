@@ -22,7 +22,7 @@ fn parent_dir_of(path : StringView) -> String {
   let mut last_sep = -1
   for i = 0; i < text.length(); i = i + 1 {
     let ch = text[i]
-    if ch == '/' || ch == '\\' {
+    if ch == '/' || (is_windows() && ch == '\\') {
       last_sep = i
     }
   }
@@ -41,7 +41,7 @@ fn parent_dir_of(path : StringView) -> String {
 fn join_path(dir : String, name : String) -> String {
   if dir == "" || dir == "." {
     name
-  } else if dir.has_suffix("/") || dir.has_suffix("\\") {
+  } else if dir.has_suffix("/") || (is_windows() && dir.has_suffix("\\")) {
     "\{dir}\{name}"
   } else {
     "\{dir}\{path_separator()}\{name}"

@@ -57,6 +57,7 @@ pub(all) enum PublishFault {
   BeforeStagingCreate
   DuringWriteRecord(Int32)
   BeforeFinish
+  DuringHeaderBackfill
   CorruptBeforeVerify
   BeforeCommit
   AfterCommitSync

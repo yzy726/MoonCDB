@@ -5,6 +5,7 @@ pub(all) enum PublishFault {
   BeforeStagingCreate
   DuringWriteRecord(Int32)
   BeforeFinish
+  DuringHeaderBackfill
   CorruptBeforeVerify
   BeforeCommit
   AfterCommitSync
@@ -84,6 +85,31 @@ fn create_staging_file(
 }
 
 ///|
+priv struct InterruptedBackfill {
+  file : File
+}
+
+///|
+impl @MoonCDB.WriteAt for InterruptedBackfill with fn size(self) {
+  self.file.size()
+}
+
+///|
+impl @MoonCDB.WriteAt for InterruptedBackfill with fn write_at(
+  self,
+  offset,
+  bytes,
+) {
+  // The initial reservation must succeed. Interrupt the actual rewrite
+  // after one bucket descriptor, with all tables already on disk.
+  if offset == 0UL && self.file.size() > 0UL {
+    self.file.write_at(offset, bytes[:8])
+    raise Io("injected partial header backfill")
+  }
+  self.file.write_at(offset, bytes)
+}
+
+///|
 fn build_into_staging(
   staging_file : File,
   spool : FileSpool,
@@ -94,8 +120,14 @@ fn build_into_staging(
     ignore(raw_close(staging_file.handle))
     spool.cleanup()
   }
+  let sink : &@MoonCDB.WriteAt = if options.fault is DuringHeaderBackfill {
+    let interrupted : InterruptedBackfill = { file: staging_file, }
+    interrupted as &@MoonCDB.WriteAt
+  } else {
+    staging_file as &@MoonCDB.WriteAt
+  }
   let builder = @MoonCDB.SpoolBuilder::new(
-    staging_file,
+    sink,
     spool,
     limits=options.build_limits,
   )

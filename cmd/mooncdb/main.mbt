@@ -63,7 +63,7 @@ fn parent_dir_for_cli(path : StringView) -> String {
   let mut last_sep = -1
   for i = 0; i < text.length(); i = i + 1 {
     let ch = text[i]
-    if ch == '/' || ch == '\\' {
+    if ch == '/' || (@native.is_windows() && ch == '\\') {
       last_sep = i
     }
   }
@@ -682,10 +682,10 @@ fn publish_command(args : ArrayView[String]) -> Int32 raise @cdb.CdbError {
     Committed(report) => {
       let dur = durability_name(report.durability)
       if as_json {
-        let text = "{\"status\":\"committed\",\"records\":\{report.build_stats.records},\"file_bytes\":\{report.build_stats.bytes},\"durability\":\"\{dur}\",\"atomic_visibility\":\{report.atomic_visibility},\"peak_spool_bytes\":\{report.peak_spool_bytes},\"peak_open_spool_files\":\{report.peak_open_spool_files},\"max_probe_length\":\{report.verify_stats.max_probe_length}}\n"
+        let text = "{\"status\":\"committed\",\"records\":\{report.build_stats.records},\"file_bytes\":\{report.build_stats.bytes},\"durability\":\"\{dur}\",\"atomic_visibility\":\{report.atomic_visibility},\"peak_index_bytes\":\{report.build_stats.peak_index_bytes},\"peak_spool_bytes\":\{report.peak_spool_bytes},\"peak_open_spool_files\":\{report.peak_open_spool_files},\"max_probe_length\":\{report.verify_stats.max_probe_length}}\n"
         stdout_text(text[:])
       } else {
-        let text = "status: committed\nrecords: \{report.build_stats.records}\nfile_bytes: \{report.build_stats.bytes}\ndurability: \{dur}\natomic_visibility: \{report.atomic_visibility}\npeak_spool_bytes: \{report.peak_spool_bytes}\npeak_open_spool_files: \{report.peak_open_spool_files}\nmax_probe_length: \{report.verify_stats.max_probe_length}\n"
+        let text = "status: committed\nrecords: \{report.build_stats.records}\nfile_bytes: \{report.build_stats.bytes}\ndurability: \{dur}\natomic_visibility: \{report.atomic_visibility}\npeak_index_bytes: \{report.build_stats.peak_index_bytes}\npeak_spool_bytes: \{report.peak_spool_bytes}\npeak_open_spool_files: \{report.peak_open_spool_files}\nmax_probe_length: \{report.verify_stats.max_probe_length}\n"
         stdout_text(text[:])
       }
       0
