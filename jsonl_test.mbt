@@ -168,6 +168,53 @@ test "jsonl: handles all standard JSON escape sequences and empty file" {
 }
 
 ///|
+test "jsonl: escaped supplementary characters match their UTF-8 key" {
+  let r = jsonl_from_bytes(
+    b"{\"key\":\"\\ud83d\\ude80\",\"value\":\"\\u0000\"}\n",
+    chunk_size=1,
+  )
+  guard r.next() is Some(rec) else { fail("missing record") }
+  assert_eq(rec.key, b"\xf0\x9f\x9a\x80")
+  assert_eq(rec.value, b"\x00")
+}
+
+///|
+test "invalid jsonl: reject malformed UTF-8 and unpaired surrogates in text fields" {
+  for
+    input in [
+      b"{\"key\":\"\xff\"}", b"{\"key\":\"\\ud800\"}", b"{\"key\":\"\\ud800\\u0041\"}",
+      b"{\"key\":\"\\udfff\"}",
+    ] {
+    let r = jsonl_from_bytes(input)
+    assert_true((Ok(r.next_key()) catch { e => Err(e) }) is Err(InvalidData(_)))
+  }
+}
+
+///|
+test "jsonl: record and all-match writers bound every transfer to 64 KiB" {
+  let big = Bytes::make(70000, b'\xff')
+  let output = @buffer.Buffer(size_hint=16)
+  let mut largest = 0
+  let write = fn(bytes : BytesView) -> Unit raise @MoonCDB.CdbError {
+    largest = largest.max(bytes.length())
+    if largest > 65536 {
+      raise Io("oversized JSONL write")
+    }
+    output.write_bytes(bytes)
+  }
+  @MoonCDB.write_jsonl_record(write, big[:], big[:])
+  let r = jsonl_from_bytes(output.to_bytes(), chunk_size=4096)
+  guard r.next() is Some(rec) else { fail("missing large record") }
+  assert_true(rec.key == big && rec.value == big)
+  @MoonCDB.write_batch_result_jsonl(
+    write,
+    { key: big, status: Hit([big, big]), probes: 2U, },
+    all=true,
+  )
+  assert_true(largest <= 65536)
+}
+
+///|
 test "jsonl: tolerates file without trailing newline" {
   let r = jsonl_from_bytes(b"{\"key\":\"k\",\"value\":\"v\"}")
   guard r.next() is Some(rec) else { fail("missing record") }

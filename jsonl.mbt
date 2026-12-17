@@ -23,7 +23,12 @@ fn parse_hex_nibble(byte : Byte) -> Int32 raise CdbError {
 ///|
 /// Encodes raw bytes as lowercase ASCII hexadecimal.
 pub fn encode_hex(bytes : BytesView) -> String {
-  let out = Bytes::makei(bytes.length() * 2, index => {
+  @utf8.decode_lossy(hex_bytes(bytes)[:])
+}
+
+///|
+fn hex_bytes(bytes : BytesView) -> Bytes {
+  Bytes::makei(bytes.length() * 2, index => {
     let byte = bytes[index / 2].to_int()
     if index % 2 == 0 {
       hex_nibble(byte >> 4)
@@ -31,7 +36,6 @@ pub fn encode_hex(bytes : BytesView) -> String {
       hex_nibble(byte & 0x0F)
     }
   })
-  @utf8.decode_lossy(out[:])
 }
 
 ///|
@@ -158,6 +162,21 @@ fn skip_ws(line : Bytes, pos : Int32) -> Int32 {
 }
 
 ///|
+fn unicode_unit(
+  line : Bytes,
+  start : Int32,
+  line_no : UInt64,
+) -> Int32 raise CdbError {
+  if line.length() - start < 4 {
+    raise InvalidData("JSONL line \{line_no}: truncated \\u escape")
+  }
+  (parse_hex_nibble(line[start]) << 12) |
+  (parse_hex_nibble(line[start + 1]) << 8) |
+  (parse_hex_nibble(line[start + 2]) << 4) |
+  parse_hex_nibble(line[start + 3])
+}
+
+///|
 fn parse_json_string(
   line : Bytes,
   pos : Int32,
@@ -170,10 +189,17 @@ fn parse_json_string(
   let out = @buffer.Buffer(size_hint=64)
   let mut i = pos + 1
   let mut written = 0
+  let mut raw_non_ascii = false
   while i < line.length() {
     let b = line[i]
     if b == b'"' {
-      return (out.to_bytes(), i + 1)
+      let bytes = out.to_bytes()
+      if raw_non_ascii {
+        ignore(@utf8.decode(bytes[:])) catch {
+          _ => raise InvalidData("JSONL line \{line_no}: invalid UTF-8")
+        }
+      }
+      return (bytes, i + 1)
     }
     if b == b'\\' {
       i += 1
@@ -181,95 +207,56 @@ fn parse_json_string(
         raise InvalidData("JSONL line \{line_no}: truncated escape")
       }
       let esc = line[i]
-      match esc {
-        b'"' => {
-          written += 1
-          if written > max_bytes {
-            raise LimitExceeded("JSONL field bytes at line \{line_no}")
+      i += 1
+      if esc == b'u' {
+        let first = unicode_unit(line, i, line_no)
+        i += 4
+        let cp = if first >= 0xd800 && first <= 0xdbff {
+          if line.length() - i < 6 || line[i] != b'\\' || line[i + 1] != b'u' {
+            raise InvalidData("JSONL line \{line_no}: missing low surrogate")
           }
-          out.write_byte(b'"')
-          i += 1
+          let second = unicode_unit(line, i + 2, line_no)
+          if second < 0xdc00 || second > 0xdfff {
+            raise InvalidData("JSONL line \{line_no}: invalid low surrogate")
+          }
+          i += 6
+          0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)
+        } else if first >= 0xdc00 && first <= 0xdfff {
+          raise InvalidData("JSONL line \{line_no}: unpaired low surrogate")
+        } else {
+          first
         }
-        b'\\' => {
-          written += 1
-          if written > max_bytes {
-            raise LimitExceeded("JSONL field bytes at line \{line_no}")
-          }
-          out.write_byte(b'\\')
-          i += 1
+        let encoded = @utf8.encode(cp.unsafe_to_char().to_string()[:])
+        if encoded.length() > max_bytes - written {
+          raise LimitExceeded("JSONL field bytes at line \{line_no}")
         }
-        b'/' => {
-          written += 1
-          if written > max_bytes {
-            raise LimitExceeded("JSONL field bytes at line \{line_no}")
-          }
-          out.write_byte(b'/')
-          i += 1
-        }
-        b'b' => {
-          written += 1
-          if written > max_bytes {
-            raise LimitExceeded("JSONL field bytes at line \{line_no}")
-          }
-          out.write_byte(b'\x08')
-          i += 1
-        }
-        b'f' => {
-          written += 1
-          if written > max_bytes {
-            raise LimitExceeded("JSONL field bytes at line \{line_no}")
-          }
-          out.write_byte(b'\x0c')
-          i += 1
-        }
-        b'n' => {
-          written += 1
-          if written > max_bytes {
-            raise LimitExceeded("JSONL field bytes at line \{line_no}")
-          }
-          out.write_byte(b'\n')
-          i += 1
-        }
-        b'r' => {
-          written += 1
-          if written > max_bytes {
-            raise LimitExceeded("JSONL field bytes at line \{line_no}")
-          }
-          out.write_byte(b'\r')
-          i += 1
-        }
-        b't' => {
-          written += 1
-          if written > max_bytes {
-            raise LimitExceeded("JSONL field bytes at line \{line_no}")
-          }
-          out.write_byte(b'\t')
-          i += 1
-        }
-        b'u' => {
-          if i + 4 >= line.length() {
-            raise InvalidData("JSONL line \{line_no}: truncated \\u escape")
-          }
-          let cp = (parse_hex_nibble(line[i + 1]) << 12) |
-            (parse_hex_nibble(line[i + 2]) << 8) |
-            (parse_hex_nibble(line[i + 3]) << 4) |
-            parse_hex_nibble(line[i + 4])
-          let encoded = @utf8.encode(cp.unsafe_to_char().to_string()[:])
-          written += encoded.length()
-          if written > max_bytes {
-            raise LimitExceeded("JSONL field bytes at line \{line_no}")
-          }
-          out.write_bytes(encoded[:])
-          i += 5
-        }
+        written += encoded.length()
+        out.write_bytes(encoded[:])
+        continue
+      }
+      let decoded = match esc {
+        b'"' | b'\\' | b'/' => esc
+        b'b' => b'\x08'
+        b'f' => b'\x0c'
+        b'n' => b'\n'
+        b'r' => b'\r'
+        b't' => b'\t'
         _ => raise InvalidData("JSONL line \{line_no}: invalid escape")
       }
+      if written >= max_bytes {
+        raise LimitExceeded("JSONL field bytes at line \{line_no}")
+      }
+      written += 1
+      out.write_byte(decoded)
     } else if b < b'\x20' {
       raise InvalidData("JSONL line \{line_no}: unescaped control byte")
     } else {
       written += 1
       if written > max_bytes {
         raise LimitExceeded("JSONL field bytes at line \{line_no}")
+      }
+      if b >= b'\x80' {
+        raw_non_ascii = true
       }
       out.write_byte(b)
       i += 1
@@ -452,14 +439,30 @@ pub fn JsonlReader::next_key(self : JsonlReader) -> Bytes? raise CdbError {
 }
 
 ///|
+fn write_hex_chunks(
+  write : (BytesView) -> Unit raise CdbError,
+  bytes : BytesView,
+) -> Unit raise CdbError {
+  let mut start = 0
+  while start < bytes.length() {
+    let end = start + (bytes.length() - start).min(transfer_size / 2)
+    write(hex_bytes(bytes[start:end])[:])
+    start = end
+  }
+}
+
+///|
 /// Writes a binary-safe JSONL record using lowercase hex fields.
 pub fn write_jsonl_record(
   write : (BytesView) -> Unit raise CdbError,
   key : BytesView,
   value : BytesView,
 ) -> Unit raise CdbError {
-  let line = "{\"key_hex\":\"\{encode_hex(key)}\",\"value_hex\":\"\{encode_hex(value)}\"}\n"
-  write(@utf8.encode(line)[:])
+  write(b"{\"key_hex\":\""[:])
+  write_hex_chunks(write, key)
+  write(b"\",\"value_hex\":\""[:])
+  write_hex_chunks(write, value)
+  write(b"\"}\n"[:])
 }
 
 ///|
@@ -518,38 +521,32 @@ pub fn write_batch_result_jsonl(
   result : BatchResult,
   all~ : Bool = false,
 ) -> Unit raise CdbError {
-  let key_hex = encode_hex(result.key[:])
-  match result.status {
-    Miss =>
-      if all {
-        let line = "{\"key_hex\":\"\{key_hex}\",\"status\":\"miss\",\"probes\":\{result.probes},\"values_hex\":[]}\n"
-        write(@utf8.encode(line)[:])
-      } else {
-        let line = "{\"key_hex\":\"\{key_hex}\",\"status\":\"miss\",\"probes\":\{result.probes}}\n"
-        write(@utf8.encode(line)[:])
-      }
-    Hit(values) =>
-      if all {
-        let buf = @buffer.Buffer(size_hint=128)
-        buf.write_bytes(
-          @utf8.encode(
-            "{\"key_hex\":\"\{key_hex}\",\"status\":\"hit\",\"probes\":\{result.probes},\"values_hex\":[",
-          )[:],
-        )
-        for i, v in values {
-          if i > 0 {
-            buf.write_byte(b',')
-          }
-          buf.write_byte(b'"')
-          buf.write_bytes(@utf8.encode(encode_hex(v[:]))[:])
-          buf.write_byte(b'"')
-        }
-        buf.write_bytes(b"]}\n"[:])
-        write(buf.to_bytes()[:])
-      } else {
-        let val_hex = encode_hex(values[0][:])
-        let line = "{\"key_hex\":\"\{key_hex}\",\"status\":\"hit\",\"probes\":\{result.probes},\"value_hex\":\"\{val_hex}\"}\n"
-        write(@utf8.encode(line)[:])
-      }
+  if result.status is Hit([]) {
+    raise InvalidState("a batch hit must include at least one value")
   }
+  write(b"{\"key_hex\":\""[:])
+  write_hex_chunks(write, result.key[:])
+  let status = if result.status is Miss { "miss" } else { "hit" }
+  write(
+    @utf8.encode("\",\"status\":\"\{status}\",\"probes\":\{result.probes}")[:],
+  )
+  if all {
+    write(b",\"values_hex\":["[:])
+    if result.status is Hit(values) {
+      for i, v in values {
+        if i > 0 {
+          write(b","[:])
+        }
+        write(b"\""[:])
+        write_hex_chunks(write, v[:])
+        write(b"\""[:])
+      }
+    }
+    write(b"]"[:])
+  } else if result.status is Hit(values) {
+    write(b",\"value_hex\":\""[:])
+    write_hex_chunks(write, values[0][:])
+    write(b"\""[:])
+  }
+  write(b"}\n"[:])
 }
