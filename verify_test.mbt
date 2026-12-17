@@ -17,6 +17,70 @@ fn read_le32(bytes : Bytes, offset : Int32) -> UInt32 {
 }
 
 ///|
+test "verify: wrapped probes fit the exact per-record auxiliary budget" {
+  // Both hashes start at slot 3, the second entry wraps into slot 0.
+  let bytes = build_pairs([(b"(a", b"v1"), (b")@", b"v2")])
+  let limits = { ..@MoonCDB.VerifyLimits::default(), max_index_bytes: 24UL, }
+  let verified = @MoonCDB.verify_bytes(bytes, limits~)
+  assert_eq(verified.max_probe_length, 2U)
+  assert_eq(verified.total_probe_steps, 3UL)
+  assert_eq(@MoonCDB.stats_bytes(bytes).total_probe_steps, 3UL)
+  let smaller = { ..limits, max_index_bytes: 23UL, }
+  assert_true(
+    (Ok(@MoonCDB.verify_bytes(bytes, limits=smaller)) catch { e => Err(e) })
+    is Err(LimitExceeded(_)),
+  )
+}
+
+///|
+test "invalid verify: a wrapped probe cannot cross a hole at the table tail" {
+  let bytes = build_pairs([(b"(a", b"v1"), (b")@", b"v2")])
+  let off = read_le32(bytes, 76 * 8).reinterpret_as_int()
+  let mut bad = patch_u32(bytes, off + 8, read_le32(bytes, off + 24))
+  bad = patch_u32(bad, off + 12, read_le32(bytes, off + 28))
+  bad = patch_u32(bad, off + 28, 0U)
+  assert_true(
+    (Ok(@MoonCDB.verify_bytes(bad)) catch { e => Err(e) })
+    is Err(InvalidData(_)),
+  )
+}
+
+///|
+test "verify: every placement of two colliding records agrees with linear probing" {
+  let bytes = build_pairs([(b"(a", b"v1"), (b")@", b"v2")])
+  let table = read_le32(bytes, 76 * 8).reinterpret_as_int()
+  for a in 0..<4 {
+    for b in 0..<4 {
+      if a == b {
+        continue
+      }
+      let layout = Bytes::makei(bytes.length(), i => {
+        if i < table {
+          bytes[i]
+        } else {
+          let slot = (i - table) / 8
+          let index = (i - table) % 8
+          if slot == a {
+            bytes[table + 24 + index]
+          } else if slot == b {
+            bytes[table + index]
+          } else {
+            b'\x00'
+          }
+        }
+      })
+      let actual = Ok(@MoonCDB.verify_bytes(layout)) catch { e => Err(e) }
+      // Probe sequence for both records starts at 3 and wraps to 0.
+      if (a == 3 && b == 0) || (b == 3 && a == 0) {
+        assert_true(actual is Ok(_))
+      } else {
+        assert_true(actual is Err(InvalidData(_)))
+      }
+    }
+  }
+}
+
+///|
 test "verify: accepts canonical empty database" {
   let bytes = build_pairs([])
   let v = @MoonCDB.verify_bytes(bytes)

@@ -104,14 +104,29 @@ fn find_record_by_position(
 }
 
 ///|
-fn read_bucket_slots(
+/// Scan a table once. A probe either stays past the last empty slot or
+/// wraps across a contiguous suffix and prefix. For wrapped probes, defer
+/// the suffix check until we have seen the last slot of the table.
+fn scan_bucket_slots(
   source : &ReadAt,
   budget : ReadBudget,
   bucket : Bucket,
-) -> (FixedArray[UInt32], FixedArray[UInt32]) raise CdbError {
+  bucket_idx : Int32,
+  records : Array[IndexItem]?,
+) -> (UInt32, UInt32, UInt64) raise CdbError {
   let count = bucket.slots.reinterpret_as_int()
-  let hashes = FixedArray::make(count, 0U)
-  let positions = FixedArray::make(count, 0U)
+  let seen = FixedArray::make(
+    match records {
+      Some(expected) => expected.length()
+      None => 0
+    },
+    false,
+  )
+  let mut occupied = 0U
+  let mut longest = 0U
+  let mut total = 0UL
+  let mut last_empty = -1
+  let mut required_suffix = count
   let mut start = 0
   while start < count {
     let batch = (count - start).min(transfer_size / pair_size)
@@ -119,12 +134,69 @@ fn read_bucket_slots(
     let raw = budget.read(source, offset, batch * pair_size)
     for i in 0..<batch {
       let (hash, pos) = decode_pair(raw, offset=i * pair_size)
-      hashes[start + i] = hash
-      positions[start + i] = pos
+      let slot_idx = start + i
+      if pos == 0U {
+        last_empty = slot_idx
+        continue
+      }
+      occupied += 1U
+      let home = ((hash >> 8) % bucket.slots).reinterpret_as_int()
+      if records is Some(expected) {
+        if (hash & 255U).reinterpret_as_int() != bucket_idx {
+          raise InvalidData(
+            "slot hash bucket mismatch at bucket \{bucket_idx} slot \{slot_idx}",
+          )
+        }
+        guard find_record_by_position(expected, pos) is Some(rec_idx) else {
+          raise InvalidData(
+            "slot references invalid record offset \{pos} at bucket \{bucket_idx} slot \{slot_idx}",
+          )
+        }
+        if expected[rec_idx].hash != hash {
+          raise InvalidData(
+            "slot hash does not match key at offset \{pos} in bucket \{bucket_idx}",
+          )
+        }
+        if seen[rec_idx] {
+          raise InvalidData(
+            "duplicate index reference to record at offset \{pos} in bucket \{bucket_idx}",
+          )
+        }
+        seen[rec_idx] = true
+
+        if (home <= slot_idx && last_empty >= home) ||
+          (home > slot_idx && last_empty >= 0) {
+          raise InvalidData(
+            "unreachable slot \{slot_idx} in bucket \{bucket_idx}",
+          )
+        }
+        if home > slot_idx {
+          required_suffix = required_suffix.min(home)
+        }
+      }
+      let distance = if home <= slot_idx {
+        slot_idx - home + 1
+      } else {
+        count - home + slot_idx + 1
+      }
+      longest = longest.max(distance.reinterpret_as_uint())
+      total += distance.to_uint64()
     }
     start += batch
   }
-  (hashes, positions)
+  if records is Some(expected) {
+    if last_empty >= required_suffix {
+      raise InvalidData("unreachable wrapped probe in bucket \{bucket_idx}")
+    }
+    for i in 0..<expected.length() {
+      if !seen[i] {
+        raise InvalidData(
+          "unindexed record at offset \{expected[i].position} in bucket \{bucket_idx}",
+        )
+      }
+    }
+  }
+  (occupied, longest, total)
 }
 
 ///|
@@ -194,7 +266,6 @@ pub fn verify(
   let mut max_bucket_records = 0
   let mut max_probe_length = 0U
   let mut total_probe_steps = 0UL
-  let mut remaining_records = record_count
   for bucket_idx in 0..<bucket_count {
     let bucket = reader.buckets[bucket_idx]
     let expected = expected_by_bucket[bucket_idx]
@@ -215,72 +286,16 @@ pub fn verify(
     if bucket.slots > max_bucket_slots {
       max_bucket_slots = bucket.slots
     }
-    let bucket_aux_bytes = remaining_records.to_uint64() * 12UL +
-      bucket.slots.to_uint64() * 8UL
-    if bucket_aux_bytes > limits.max_index_bytes {
-      raise LimitExceeded(
-        "verify auxiliary index bytes at bucket \{bucket_idx}",
-      )
-    }
-    let (slot_hashes, slot_positions) = read_bucket_slots(
-      source, budget, bucket,
+    let (occupied, longest, steps) = scan_bucket_slots(
+      source,
+      budget,
+      bucket,
+      bucket_idx,
+      Some(expected),
     )
-    let seen = FixedArray::make(expected_len, false)
-    let slot_count = bucket.slots.reinterpret_as_int()
-    for slot_idx in 0..<slot_count {
-      let pos = slot_positions[slot_idx]
-      if pos == 0U {
-        continue
-      }
-      occupied_slots += 1UL
-      let slot_hash = slot_hashes[slot_idx]
-      if (slot_hash & 255U).reinterpret_as_int() != bucket_idx {
-        raise InvalidData(
-          "slot hash bucket mismatch at bucket \{bucket_idx} slot \{slot_idx}",
-        )
-      }
-      guard find_record_by_position(expected, pos) is Some(rec_idx) else {
-        raise InvalidData(
-          "slot references invalid record offset \{pos} at bucket \{bucket_idx} slot \{slot_idx}",
-        )
-      }
-      if expected[rec_idx].hash != slot_hash {
-        raise InvalidData(
-          "slot hash does not match key at offset \{pos} in bucket \{bucket_idx}",
-        )
-      }
-      if seen[rec_idx] {
-        raise InvalidData(
-          "duplicate index reference to record at offset \{pos} in bucket \{bucket_idx}",
-        )
-      }
-      seen[rec_idx] = true
-      // Verify probe reachability from the hash's home slot.
-      let start_slot = ((slot_hash >> 8) % bucket.slots).reinterpret_as_int()
-      let mut cur = start_slot
-      let mut probe_len = 1U
-      while cur != slot_idx {
-        if slot_positions[cur] == 0U {
-          raise InvalidData(
-            "unreachable slot \{slot_idx} in bucket \{bucket_idx}",
-          )
-        }
-        cur = (cur + 1) % slot_count
-        probe_len += 1U
-      }
-      if probe_len > max_probe_length {
-        max_probe_length = probe_len
-      }
-      total_probe_steps += probe_len.to_uint64()
-    }
-    for i in 0..<expected_len {
-      if !seen[i] {
-        raise InvalidData(
-          "unindexed record at offset \{expected[i].position} in bucket \{bucket_idx}",
-        )
-      }
-    }
-    remaining_records -= expected_len
+    occupied_slots += occupied.to_uint64()
+    max_probe_length = max_probe_length.max(longest)
+    total_probe_steps += steps
     expected.clear()
   }
   {
@@ -340,30 +355,16 @@ pub fn stats(
     if bucket.slots > max_bucket_slots {
       max_bucket_slots = bucket.slots
     }
-    let (slot_hashes, slot_positions) = read_bucket_slots(
-      source, budget, bucket,
+    let (bucket_occ, longest, steps) = scan_bucket_slots(
+      source,
+      budget,
+      bucket,
+      bucket_idx,
+      None,
     )
-    let slot_count = bucket.slots.reinterpret_as_int()
-    let mut bucket_occ = 0U
-    for slot_idx in 0..<slot_count {
-      let pos = slot_positions[slot_idx]
-      if pos == 0U {
-        continue
-      }
-      bucket_occ += 1U
-      occupied_slots += 1UL
-      let slot_hash = slot_hashes[slot_idx]
-      let start_slot = ((slot_hash >> 8) % bucket.slots).reinterpret_as_int()
-      let probe_len = if slot_idx >= start_slot {
-        (slot_idx - start_slot + 1).reinterpret_as_uint()
-      } else {
-        (slot_count - start_slot + slot_idx + 1).reinterpret_as_uint()
-      }
-      if probe_len > max_probe_length {
-        max_probe_length = probe_len
-      }
-      total_probe_steps += probe_len.to_uint64()
-    }
+    occupied_slots += bucket_occ.to_uint64()
+    max_probe_length = max_probe_length.max(longest)
+    total_probe_steps += steps
     if bucket_occ > max_bucket_occupied {
       max_bucket_occupied = bucket_occ
     }
