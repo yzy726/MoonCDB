@@ -371,6 +371,20 @@ fn SpoolBuilder::write_spooled_bucket(
 ) -> Unit raise CdbError {
   let count = slots.reinterpret_as_int()
   let table_bytes = slots.to_uint64() * pair_size.to_uint64()
+  // Pending entries from this and later buckets are still live while we
+  // allocate the table. Spill only as many tails as needed to fit both.
+  let available = self.limits.max_index_bytes - table_bytes
+  for b in bucket..<bucket_count {
+    if self.buffered_items.to_uint64() * pair_size.to_uint64() <= available {
+      break
+    }
+    self.flush_bucket(b)
+  }
+  let spooled_len = self.spool.bucket_bytes(bucket)
+  let spilled = self.bucket_counts[bucket] - self.buffers[bucket].length()
+  if spooled_len != spilled.to_uint64() * pair_size.to_uint64() {
+    raise Io("corrupt spool length for bucket \{bucket}")
+  }
   let current_mem = table_bytes +
     self.buffered_items.to_uint64() * pair_size.to_uint64()
   if current_mem > self.peak_index_bytes {
@@ -379,10 +393,6 @@ fn SpoolBuilder::write_spooled_bucket(
   let hashes = FixedArray::make(count, 0U)
   let positions = FixedArray::make(count, 0U)
   // First replay any entries spooled to storage for this bucket.
-  let spooled_len = self.spool.bucket_bytes(bucket)
-  if spooled_len % pair_size.to_uint64() != 0UL {
-    raise Io("corrupt spool length for bucket \{bucket}")
-  }
   let mut read_offset = 0UL
   while read_offset < spooled_len {
     let remaining = spooled_len - read_offset
@@ -398,6 +408,11 @@ fn SpoolBuilder::write_spooled_bucket(
     let pairs = chunk_size / pair_size
     for i in 0..<pairs {
       let (h, p) = decode_pair(raw, offset=i * pair_size)
+      if (h & 255U).reinterpret_as_int() != bucket ||
+        p.to_uint64() < header_size.to_uint64() ||
+        p.to_uint64() >= self.offset {
+        raise Io("invalid spool entry for bucket \{bucket}")
+      }
       self.insert_slot(hashes, positions, slots, h, p)
     }
     read_offset += chunk_size.to_uint64()
@@ -481,6 +496,7 @@ pub fn build_spooled(
   spool : &SpoolStore,
   limits~ : SpoolBuildLimits = SpoolBuildLimits::default(),
 ) -> SpoolBuildStats raise CdbError {
+  errdefer spool.cleanup()
   let builder = SpoolBuilder::new(output, spool, limits~)
   for record in records {
     builder.add(record.key[:], record.value[:])

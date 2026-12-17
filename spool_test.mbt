@@ -291,3 +291,39 @@ test "invalid spool: detects corrupt non-8-byte-aligned spool length" {
   assert_true(res is Err(Io(_)))
   assert_true(spool.is_cleaned())
 }
+
+///|
+test "spool: a full-size table and its buffered tail share the index budget" {
+  let pairs = [(b"a", b"1"), (b"a", b"2"), (b"a", b"3"), (b"a", b"4")]
+  let limits = {
+    ..@MoonCDB.SpoolBuildLimits::default(),
+    max_index_bytes: 64UL,
+  }
+  let (bytes, stats, _) = build_spooled_pairs(pairs, limits~)
+  assert_eq(stats.peak_index_bytes, 64UL)
+  assert_eq(bytes, build_pairs(pairs))
+}
+
+///|
+test "invalid spool: reject a whole extra slot in an otherwise aligned store" {
+  let out = @MoonCDB.MemoryOutput::new()
+  let spool = @MoonCDB.MemorySpool::new()
+  let builder = @MoonCDB.SpoolBuilder::new(out, spool)
+  builder.add(b"a"[:], b"v"[:])
+  spool.append_bucket(196, b"\xc4\x00\x00\x00\x00\x08\x00\x00"[:])
+  assert_true((Ok(builder.finish()) catch { e => Err(e) }) is Err(Io(_)))
+  assert_true(spool.is_cleaned())
+}
+
+///|
+test "invalid spool: iterator helper releases storage on rejected record" {
+  let out = @MoonCDB.MemoryOutput::new()
+  let spool = @MoonCDB.MemorySpool::new()
+  let limits = { ..@MoonCDB.SpoolBuildLimits::default(), max_records: 0, }
+  let rows : Array[@MoonCDB.Record] = [{ key: b"a", value: b"v", }]
+  let res = Ok(@MoonCDB.build_spooled(rows.iter(), out, spool, limits~)) catch {
+    e => Err(e)
+  }
+  assert_true(res is Err(LimitExceeded(_)))
+  assert_true(spool.is_cleaned())
+}
