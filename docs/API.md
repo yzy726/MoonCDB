@@ -16,8 +16,12 @@ Pass a record iterator to `build` or use `build_bytes` for an owned in-memory re
 
 - `ReadAt` supplies the file length and bytes at an absolute offset. Its length and content must remain stable while a reader is in use. A short read within a validated range is reported as I/O failure.
 - `WriteAt` supplies the current length, supports appending and offset writes within the existing output, and consumes every requested byte on success. Give a builder exclusive access to its output.
-- `MemorySource` and `MemoryOutput` implement these contracts on both backends. `MemoryOutput::bytes` copies a snapshot of the written bytes.
+- `MemorySource` and `MemoryOutput` implement these contracts on all three backends. `MemoryOutput::bytes` copies a snapshot of the written bytes.
 - On native, import `Ag108/MoonCDB/native`. `File::open` keeps the handle open for offset reads. Close it after its readers and cursors finish. Operations on the same handle must be serialized by the caller. Use `write_new_file` to create an exclusive output, flush it, and clean up an incomplete file after an error. Keep the destination directory stable during this operation.
+
+### Reusing a reader
+
+Open a file once and keep its handle alive for the lifetime of the reader and its cursors. Each query gets a fresh read and probe budget. Open separate handles for concurrent workers. On local Linux filesystems a successful replacement leaves existing handles on the old snapshot. Reopen the path to adopt the new one. On Windows close readers before replacing the destination. Never edit a file in place while it has active readers.
 
 ## Frames and errors
 
@@ -33,16 +37,22 @@ Pass a record iterator to `build` or use `build_bytes` for an owned in-memory re
 - `MemorySpool` implements `SpoolStore` on `native`, `js`, and `wasm-gc` for portable testing.
 - On `native`, `Ag108/MoonCDB/native` provides `FileSpool::new(base_dir, max_open_files=16, max_bytes=...)`, which stores per-bucket files in an exclusive temporary directory under an LRU open-handle cap and removes all temporary files on `cleanup()`.
 
+Give each build an empty spool and an empty output. `build_spooled` handles cleanup even if construction fails. When using the builder directly, call `abort()` if you stop before `finish()`. Custom stores should allow repeated `cleanup()` calls. `peak_index_bytes` counts live 8-byte buffered entries plus the active bucket's table. A buffered tail can spill during finalization to make room for a table. `spooled_bytes` counts bytes written to the store. See [default budgets](FORMAT.md#default-limits).
+
 ## Full verification and diagnostics (0.2.0)
 
 - `verify(source, limits=...)` and `verify_bytes(bytes, limits=...)` validate the fixed header, bucket intervals, every record boundary in `[2048, data_end)`, key hashes (streamed in chunks without reading values), one-to-one correspondence between records and slots (rejecting duplicates, unindexed records, hash mismatches, and invalid offsets), and linear-probe reachability, subject to `VerifyLimits`.
 - `stats(source, limits=...)` and `stats_bytes(bytes, limits=...)` scan the header and bucket tables to return `DbStats` (data/index bytes, slot counts, bucket occupancy, max probe length, and total probe steps).
+
+Both operations read tables in chunks of at most 64 KiB. Verification tracks empty slots across chunk and wrap boundaries to check probe reachability in a single pass over each table. Statistics alone cannot diagnose a mismatched key or missing index entry. CDB32 has no value checksum. Use an independent file digest to check payload integrity.
 
 ## JSONL records and batch lookup (0.2.0)
 
 - `encode_hex` / `decode_hex` convert arbitrary byte sequences to and from ASCII hex.
 - `JsonlReader::new(read, limits=...)` parses JSONL objects accepting `key_hex` or UTF-8 `key` and `value_hex` or UTF-8 `value`. `write_jsonl_record` writes binary-safe `{"key_hex":...,"value_hex":...}` lines.
 - `Reader::lookup_batch_item` and `Reader::get_batch` execute ordered batch lookups returning `BatchResult` (`Hit(Array[Bytes])` or `Miss` plus probe count). `write_batch_result_jsonl` serializes each result as one JSONL line.
+
+`get_batch` collects the entire result array. For unbounded input use `lookup_batch_item` per query, as the CLI does. With `all=true` one result holds all matching values for its key. Use the `get_all` cursor if you need to release each value before reading the next one. JSONL writers may call the output callback several times per line.
 
 ## Safe publishing (0.2.0, native)
 

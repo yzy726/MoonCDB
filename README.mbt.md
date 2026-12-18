@@ -23,6 +23,7 @@ mooncdb verify services.cdb --json
 mooncdb stats services.cdb --json
 mooncdb get services.cdb --key-hex 646f6d61696e2f746370
 mooncdb get services.cdb --key-hex 646f6d61696e2f746370 --all
+printf '%s\n' '{"key":"domain/tcp"}' '{"key":"missing"}' > queries.jsonl
 mooncdb batch services.cdb --format jsonl < queries.jsonl
 mooncdb dump services.cdb --output services-export.cdbmake
 mooncdb publish --input services.cdbmake --output services.cdb --json
@@ -39,7 +40,7 @@ mooncdb publish --input services.cdbmake --output services.cdb --json
 
 ## Library
 
-Import `Ag108/MoonCDB` in `moon.pkg`. The reader, verifier, and bounded spooled builder work across `native`, `js`, and `wasm-gc`.
+For a registry installation, run `moon add Ag108/MoonCDB@0.2.0` and import `Ag108/MoonCDB` in `moon.pkg`. The [standalone example](examples/memory_lookup) also runs from a source checkout. The reader, verifier, and bounded spooled builder work across `native`, `js`, and `wasm-gc`.
 
 ```mbt check
 ///|
@@ -71,7 +72,21 @@ Build the native executables with `moon build --release --target native`. Use th
 | 9. Safe snapshot publish       | `python examples/safe_publish_snapshot.py CLI`                                                          |
 | 10. External consumer interop  | `python examples/external_consumer_interop.py CLI`                                                      |
 
-Benchmarks: `python examples/offset_benchmark.py CLI READ_COUNTER` (100,000-record offset read stats) and `python examples/million_benchmark.py CLI` (1,000,000-record >256 MiB bounded build & RSS comparison).
+## Resource limits and reproducibility
+
+Use `--spool-dir` with an existing directory to enable a bounded build. The example below sets a 4 MiB logical index budget, 128 MiB of temporary storage and at most 16 open spool files. Verification has its own auxiliary memory budget.
+
+```sh
+mooncdb build --input records.cdbmake --output large.cdb --spool-dir . \
+  --max-index-bytes 4194304 --max-spool-bytes 134217728 --max-open-files 16
+mooncdb verify large.cdb --max-index-bytes 67108864 --json
+python examples/offset_benchmark.py CLI READ_COUNTER --report offset.json
+python examples/million_benchmark.py CLI --report million.json
+```
+
+The 100,000-record benchmark checks header reads and 16 lookups. The million-record benchmark holds the keys fixed and changes the value size from 8 to 256 bytes. The resulting files contain 44,002,048 and 292,002,048 bytes. Each run compares input and database SHA-256 digests, verifies the database, and checks five hits and two misses with both MoonCDB and TinyCDB. The report includes peak process RSS, logical index bytes, temporary storage, open spool handles and timings.
+
+Use Python 3.12+ and a C compiler (MinGW GCC on Windows). The two-way TinyCDB example and million-record benchmark download and verify the TinyCDB 0.81 source. Pass `--archive PATH` for an offline tarball. The external consumer example checks a separate Python reader. Only use `--postfix` in an isolated installation with TinyCDB and a cdb-enabled Postfix.
 
 ## Project checks
 

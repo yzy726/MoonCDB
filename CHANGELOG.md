@@ -7,7 +7,10 @@
 - Added full database consistency verification (`verify`, `verify_bytes`) and bucket/probe statistics (`stats`, `stats_bytes`).
 - Added binary-safe JSONL record parsing/writing (`JsonlReader`, `write_jsonl_record`, `encode_hex`, `decode_hex`) and ordered batch lookup (`get_batch`, `lookup_batch_item`, `write_batch_result_jsonl`).
 - Added verified snapshot publishing (`publish_stream`, `PublishOptions`, `PublishFault`, `PublishOutcome`) with file/directory sync, explicit visibility-vs-durability reporting, path conflict protection, and fault injection tests.
-- Added CLI subcommands `verify`, `stats`, `batch`, and `publish`, plus `--format jsonl` and `--spool-dir` / budget flags on `build` and `dump`.
+- Added CLI subcommands `verify`, `stats`, `batch`, and `publish`, plus JSONL import and export. `build` accepts `--spool-dir`. Both `build` and `publish` accept spool budgets.
+- Count buffered tails against the active table budget, reject mismatched spool lengths, and scan slot tables in bounded chunks during verification and statistics.
+- Preserve supplementary Unicode characters in JSONL, reject malformed text, and stream hexadecimal output in chunks of at most 64 KiB.
+- Exercise partial header writes, hard-link conflicts and open readers during replacement. Check both million-record snapshots with TinyCDB 0.81.
 - Added 5 new runnable examples (10 total) and a 1,000,000-record (>256 MiB) bounded build and peak-RSS benchmark.
 
 ## 0.1.0

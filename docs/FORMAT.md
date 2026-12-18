@@ -25,11 +25,15 @@ One record is `+<key length>,<value length>:<key>-><value>\n`. Lengths count raw
 | Lookup cursor                | 1,048,576 probes and 1,048,576 matches                        |
 | Logical reads per cursor     | 512 MiB, excluding the file-open header read                 |
 | Single core payload transfer | 64 KiB                                                        |
-| Build records                | 2,000,000                                                     |
-| Build index                  | 64 MiB of logical index bytes and 67,108,864 insertion probes |
+| In-memory index builder      | 2,000,000 records, 64 MiB logical index, 67,108,864 insertion probes |
+| Spooled builder              | 16,000,000 records, 4 MiB logical index, 268,435,456 insertion probes |
+| Temporary storage            | 128 MiB for the native file spool, 16 open spool files, 64 MiB for the optional memory spool |
+| Full verification            | 2,000,000 records, 64 MiB logical auxiliary index, up to 4,294,967,295 logical read bytes excluding the header |
 | In-memory output             | 256 MiB                                                       |
 
-The index budget counts eight bytes per retained record and sixteen bytes per record in the largest bucket for its temporary table. Actual memory use also includes runtime allocation overhead, hash-table buffers, and key and value buffers. Native files use wide offsets. In-memory buffers remain subject to the backend's allocation limits. The CLI uses the default limits.
+Construction counts eight bytes per retained index entry plus sixteen bytes per record in the active bucket table. The spooled builder releases buffered entries as needed before allocating that table. Verification reserves twelve logical bytes per record for the hash, offset and tracking flag. Actual memory use also includes runtime allocation overhead, transfer buffers and current key and value bytes. Native files use wide offsets. In-memory buffers remain subject to the backend's allocation limits.
+
+`build` uses the in-memory index unless a spool or budget option is supplied. `publish` uses the spooled builder followed by a separate verification pass. Its `--max-index-bytes` option sets the construction budget. The verifier still applies its own limits, including the default two-million-record ceiling. Library callers can change both budgets through `PublishOptions`.
 
 
 ## JSONL binary record format (0.2.0)
@@ -38,6 +42,8 @@ Each non-empty line is a JSON object:
 
 - Canonical output: `{"key_hex":"<lowercase-hex>","value_hex":"<lowercase-hex>"}\n` (lossless for arbitrary binary bytes including NUL, LF, and non-UTF-8).
 - Input accepts either `key_hex` or JSON string `key` (UTF-8 with standard JSON escapes), and either `value_hex` or JSON string `value`. Duplicate fields, unknown fields, missing fields, invalid hex, and control bytes are rejected with `InvalidData`.
+- Unicode escape pairs are combined before UTF-8 encoding. Malformed UTF-8 and unpaired surrogates are rejected. Use hex fields for arbitrary non-UTF-8 bytes. The encoded line limit is twice the sum of the configured key and value limits plus 4,096 bytes.
+- Batch hex input skips blank lines. Use JSONL `{"key_hex":""}` for an empty key. The output contains `key_hex`, `status` and `probes`. A hit adds `value_hex` or, with `--all`, an ordered `values_hex` array. A miss with `--all` carries an empty array.
 
 ## Full database verification invariants (0.2.0)
 

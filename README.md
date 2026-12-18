@@ -25,6 +25,7 @@ mooncdb verify services.cdb --json
 mooncdb stats services.cdb --json
 mooncdb get services.cdb --key-hex 646f6d61696e2f746370
 mooncdb get services.cdb --key-hex 646f6d61696e2f746370 --all
+printf '%s\n' '{"key":"domain/tcp"}' '{"key":"missing"}' > queries.jsonl
 mooncdb batch services.cdb --format jsonl < queries.jsonl
 mooncdb dump services.cdb --output services-export.cdbmake
 mooncdb publish --input services.cdbmake --output services.cdb --json
@@ -45,7 +46,7 @@ mooncdb publish --input services.cdbmake --output services.cdb --json
 
 ## 在 MoonBit 中使用
 
-在 `moon.pkg` 中导入 `Ag108/MoonCDB`。读取器、全库验证和有界分桶构建核心支持 `native`、`js` 和 `wasm-gc`。
+使用源码时可以直接运行 [独立消费示例](examples/memory_lookup)。从 Mooncakes 安装 0.2.0 时，在消费项目中执行 `moon add Ag108/MoonCDB@0.2.0`，并在 `moon.pkg` 中导入 `Ag108/MoonCDB`。读取器、全库验证和有界分桶构建核心支持 `native`、`js` 和 `wasm-gc`。
 
 ```moonbit
 ///|
@@ -77,7 +78,23 @@ test "readme lookup" {
 | 9. 验证后安全发布    | `python examples/safe_publish_snapshot.py CLI`                                                         |
 | 10. 外部消费者互操作 | `python examples/external_consumer_interop.py CLI`                                                     |
 
-基准脚本：`python examples/offset_benchmark.py CLI READ_COUNTER`（100,000 条按偏移读取统计）与 `python examples/million_benchmark.py CLI`（1,000,000 条、>256 MiB 有界构建与峰值 RSS 对照）。
+## 构建预算与复跑
+
+`build` 默认使用内存索引。大表可使用以下命令，把分桶暂存文件放在已存在的工作目录中，并将逻辑索引限制为 4 MiB、临时索引限制为 128 MiB、暂存文件句柄限制为 16 个。
+
+```sh
+mooncdb build --input records.cdbmake --output large.cdb --spool-dir . \
+  --max-index-bytes 4194304 --max-spool-bytes 134217728 --max-open-files 16
+mooncdb verify large.cdb --max-index-bytes 67108864 --json
+python examples/offset_benchmark.py CLI READ_COUNTER --report offset.json
+python examples/million_benchmark.py CLI --report million.json
+```
+
+`publish` 自动采用分桶构建，先校验再替换。Linux 本地文件系统上的旧读者继续读旧快照，新打开的读者看到新快照。Windows 读者占用目标文件时替换会失败，关闭读者后可重试。退出码 3 表示替换已发生，应先检查当前快照。
+
+十万条基准核对文件头读取量及 16 次查询。百万条基准使用相同的键，分别写入 8 字节和 256 字节的值，生成 44,002,048 字节和 292,002,048 字节的数据库。两组都校验输入和输出的 SHA-256，执行全库验证、统计和 TinyCDB 交叉查询。报告包括发布进程峰值 RSS、逻辑索引峰值、暂存盘用量、句柄数及耗时。
+
+TinyCDB 双向示例和百万条基准会下载并校验 TinyCDB 0.81 源码。离线时可追加 `--archive PATH` 指定本地源码压缩包。外部消费者示例默认用独立的 Python 读取器核对快照。只有隔离环境已安装 TinyCDB 和支持 cdb 的 Postfix 时，才使用 `--postfix`。
 
 ## 项目检查
 
