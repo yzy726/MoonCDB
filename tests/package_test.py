@@ -46,6 +46,7 @@ def verify(archive, work):
     module = candidates[0]
     manifest = (module / "moon.mod").read_text(encoding="utf-8")
     assert 'version = "0.2.0"' in manifest
+    assert 'repository = "https://github.com/yzy726/MoonCDB"' in manifest
     assert 'readme = "README.mbt.md"' in manifest
     assert (module / "README.mbt.md").is_file()
     assert not (module / "README.md").exists()
@@ -96,6 +97,9 @@ def verify(archive, work):
     )
 
     example = module / "examples" / "memory_lookup"
+    assert '"Ag108/MoonCDB@0.2.0"' in (example / "moon.mod").read_text(encoding="utf-8")
+    assert (module / "docs" / "PUBLISH.md").is_file()
+    assert (module / "tests" / "tinycdb_probe.c").is_file()
     consumer = work / "consumer"
     consumer.mkdir()
     for name in ("main.mbt", "moon.mod", "moon.pkg"):

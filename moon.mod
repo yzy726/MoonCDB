@@ -6,6 +6,8 @@ license = "Apache-2.0"
 
 readme = "README.mbt.md"
 
-description = "Read and build DJB CDB files in MoonBit"
+repository = "https://github.com/yzy726/MoonCDB"
+
+description = "Build, verify, publish and query DJB CDB32 snapshots in MoonBit"
 
 preferred_target = "native"
