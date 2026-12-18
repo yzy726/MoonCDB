@@ -70,6 +70,12 @@ def verify(cli, stats, work):
             assert output == b""
     opened, queries = measure(stats, database, list(EXPECTED))
     size = database.stat().st_size
+    assert len(records) == 11_542 and size == 471_540
+    assert hashlib.sha256(SNAPSHOT.read_bytes()).hexdigest() == (
+        "b8504509d745382b743de36380a5c518ef8b53a3a8e4395577996838f31511f7"
+    )
+    report = json.loads(run(cli, "verify", database, "--json"))
+    assert report["records"] == len(records) and report["file_bytes"] == size
     for result in queries:
         expected = EXPECTED[result["key"]]
         assert result["hit"] == bool(expected) and result["bytes"] < size

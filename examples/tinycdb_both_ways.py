@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -72,6 +73,8 @@ def check(compatible_cli, tinycdb, work):
     run(tinycdb, "-c", "tiny.cdb", stdin=frame, cwd=work)
     run(compatible_cli, "build", "--output", "moon.cdb", stdin=frame, cwd=work)
     for db in ("tiny.cdb", "moon.cdb"):
+        verification = json.loads(run(compatible_cli, "verify", db, "--json", cwd=work))
+        assert verification["records"] == verification["occupied_slots"] == len(RECORDS)
         for key in sorted({key for key, _ in RECORDS}):
             expected = Counter(value for record_key, value in RECORDS if record_key == key)
             upstream = decode(run(tinycdb, "--binary-get", db, key.hex(), cwd=work))

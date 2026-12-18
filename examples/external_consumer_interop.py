@@ -1,20 +1,43 @@
 """Demonstrate verified published snapshot consumption by external CDB tools.
 
-Checks Postfix `postmap -q` (only when `postmap` is installed and supports the
-`cdb` map type) and TinyCDB `cdb` (when installed), alongside MoonCDB's own
-`verify` and `batch` checks.
+Always use an independent Python file reader. Opt in to Postfix only in an
+isolated environment after probing this file with a compatible cdb utility.
 """
 
+import argparse
 import json
 import shutil
+import struct
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
 
+def lookup(path, key):
+    """Minimal consumer of trusted, verified CDB32 snapshots."""
+    h = 5381
+    for byte in key:
+        h = ((h * 33) ^ byte) & 0xFFFFFFFF
+    with path.open("rb") as f:
+        def pair(offset):
+            f.seek(offset)
+            return struct.unpack("<II", f.read(8))
+
+        offset, size = pair((h & 255) * 8)
+        for probe in range(size):
+            slot = ((h >> 8) + probe) % size
+            candidate, pos = pair(offset + 8 * slot)
+            if not pos:
+                return None
+            if candidate == h:
+                key_len, value_len = pair(pos)
+                if key_len == len(key) and f.read(key_len) == key:
+                    return f.read(value_len)
+    return None
+
+
 def postmap_supports_cdb() -> bool:
-    if not shutil.which("postmap"):
+    if not shutil.which("postmap") or not shutil.which("postconf"):
         return False
     res = subprocess.run(
         ["postconf", "-m"], capture_output=True, text=True, timeout=10
@@ -23,7 +46,12 @@ def postmap_supports_cdb() -> bool:
 
 
 def main():
-    cli = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("--postfix", action="store_true",
+                        help="also check postmap in an isolated cdb-enabled installation")
+    args = parser.parse_args()
+    cli = args.cli.resolve()
     with tempfile.TemporaryDirectory(prefix="mooncdb-external-example-") as directory:
         work = Path(directory)
         db = work / "routing.cdb"
@@ -42,7 +70,10 @@ def main():
         )
         assert vdata["status"] == "ok"
 
-        checked = ["mooncdb"]
+        assert lookup(db, b"example.com") == b"192.0.2.10"
+        assert lookup(db, b"mail.example") == b"192.0.2.25"
+        assert lookup(db, b"unknown.test") is None
+        checked = ["mooncdb", "python-struct"]
         if shutil.which("cdb"):
             out = subprocess.check_output(
                 ["cdb", "-q", str(db), "example.com"], timeout=15
@@ -50,7 +81,9 @@ def main():
             assert out == b"192.0.2.10"
             checked.append("tinycdb")
 
-        if postmap_supports_cdb():
+        if args.postfix:
+            if "tinycdb" not in checked or not postmap_supports_cdb():
+                parser.error("--postfix requires TinyCDB and a Postfix cdb backend")
             # Postfix postmap takes the path without the .cdb suffix.
             base = str(db.with_suffix(""))
             out = subprocess.check_output(

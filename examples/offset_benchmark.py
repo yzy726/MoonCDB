@@ -51,14 +51,23 @@ def verify(cli, stats, directory):
         assert run(cli, "get", database, "--key-hex", key(index).encode().hex(),
                    status=0 if hit else 1) == (value(index) if hit else b"")
     cli_seconds = time.perf_counter() - started
+    digest = hashlib.sha256(database.read_bytes()).hexdigest()
+    assert size == 4_590_938
+    assert digest == "40c136d5175675690d24bd0df47cbacce48d3da0ce5dcb13c2de95082218d99f"
+    hits = summarize([query for query in measurements if query["hit"]])
+    misses = summarize([query for query in measurements if not query["hit"]])
+    for summary, calls, total, probes in [(hits, 35, 314, 3), (misses, 20, 160, 8)]:
+        assert summary["count"] == 8
+        assert summary["read_calls"] <= calls and summary["read_bytes"] <= total
+        assert summary["max_probes"] <= probes
     return {
         "records": COUNT,
         "frames_sha256": hashlib.sha256(frame).hexdigest(),
         "database_bytes": size,
-        "database_sha256": hashlib.sha256(database.read_bytes()).hexdigest(),
+        "database_sha256": digest,
         "open": opened,
-        "hits": summarize([query for query in measurements if query["hit"]]),
-        "misses": summarize([query for query in measurements if not query["hit"]]),
+        "hits": hits,
+        "misses": misses,
         "queries": measurements,
         "build_seconds": build_seconds,
         "counted_lookups_seconds": measured_seconds,
